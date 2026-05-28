@@ -1,0 +1,52 @@
+# Student pipeline configuration.
+# Consumed by src/student/train.py and src/student/inference.py.
+
+base_model:
+  sd15: "stable-diffusion-v1-5/stable-diffusion-v1-5"
+  motion_adapter: "guoyww/animatediff-motion-adapter-v1-5-3"
+
+ip_adapter:
+  weights: "h94/IP-Adapter"
+  variant: "ip-adapter-plus_sd15.bin"
+
+adapter:
+  # Hidden-Illusion Conditioner — see WORKLOAD.md §3.2 step 1.
+  in_channels: 5               # matches src.contracts.N_STRUCTURE_CHANNELS
+  hidden_dim: 320
+  n_conv_blocks: 3
+  n_transformer_blocks: 1
+  film_alpha: true             # FiLM modulation by hiddenness α
+  freeze_unet: true
+  freeze_motion_adapter: true
+  motion_lora_rank: 0          # > 0 unlocks the stretch motion-LoRA run
+
+train:
+  resolution: 512
+  n_frames: 16
+  batch_size: 2
+  grad_accum: 4
+  lr: 1.0e-4
+  ema_decay: 0.9999
+  precision: "bf16"
+  max_steps: 80000
+  warmup_steps: 1000
+  checkpoint_every: 2000
+  eval_every: 5000
+  num_workers: 8
+
+loss:
+  recon: 1.0
+  temporal: 0.5
+  ref: 0.1
+
+data:
+  triplet_shards: "data/training_triplets/shard-{000000..000XXX}.tar"  # filled by data factory
+  eval_subset_size: 200
+
+generation:
+  fps: 24
+  seed: 42
+  n_inference_steps: 25
+  guidance_scale: 7.5
+
+device: "cuda"

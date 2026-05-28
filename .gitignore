@@ -1,4 +1,47 @@
+# OS / editor
 ._*
+.DS_Store
 .vscode
 .claude
+.mcp.json
 *.syntex.gz
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+.eggs/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.ipynb_checkpoints/
+
+# Environments
+.venv/
+venv/
+env/
+
+# Project — large artifacts that must NOT be committed
+data/source_videos/
+data/structures/
+data/training_triplets/
+weights/
+outputs/teacher/
+outputs/student/
+outputs/student_ckpts/
+outputs/baselines/
+outputs/metrics/
+outputs/frames/
+outputs/videos/
+
+# Logs
+logs/
+*.log
+wandb/
+runs/
+
+# Keep .gitkeep files
+!**/.gitkeep

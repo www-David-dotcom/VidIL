@@ -408,3 +408,4 @@ This proposal is feasible and technically meaningful if scoped as a pretrained-m
 **Temporal hidden portrait illusion generation using source-video structure, reference-image conditioning, diffusion-based hidden-structure control, and optical-flow/keyframe temporal consistency.**
 
 The expected novelty is not "we invented optical illusions" or "we invented diffusion video editing." The novelty is the integration: **adapting static hidden-image illusion generation to a video-conditioned, reference-image-guided, temporally coherent setting.**
+

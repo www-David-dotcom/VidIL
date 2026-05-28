@@ -1,0 +1,49 @@
+# Evaluation configuration.
+# Consumed by src/eval/run_grid.py and src/eval/metrics/*.
+
+eval_pairs: "data/eval_pairs.json"
+
+methods:
+  - teacher
+  - student
+  - baseline_adain
+  - baseline_perframe_cn_ipa
+  - baseline_anyv2v_qrm
+
+ablations:
+  alpha: [0.2, 0.4, 0.6, 0.8]
+  structure_subset:
+    - ["face_landmark_heatmap"]
+    - ["subject_mask"]
+    - ["edges"]
+    - ["depth"]
+    - ["subject_mask", "edges", "depth", "low_freq_luminance", "face_landmark_heatmap"]
+  temporal:
+    - independent
+    - fixed_seed
+    - keyframe_warp
+    - full_pipeline
+
+metrics:
+  pose_mse:
+    pose_model: "mmpose/rtmpose-l_8xb256-420e_coco-wholebody-256x192"
+    face_fallback: "mediapipe"   # MediaPipe 68 landmarks
+  silhouette_iou:
+    sam_model: "facebook/sam2-hiera-base-plus"
+  edge_ssim:
+    canny_low: 100
+    canny_high: 200
+  clip_i_ref:
+    model: "openai/clip-vit-large-patch14"
+  dinov2_ref:
+    model: "facebook/dinov2-base"
+  warp_error:
+    flow_model: "raft_large"
+
+human_study:
+  n_participants: 20
+  clips_per_participant: 30
+  likert_scale: 5
+
+outputs_dir: "outputs"
+metrics_dir: "outputs/metrics"

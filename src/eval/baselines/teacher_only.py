@@ -4,7 +4,7 @@ Owned by: Person C.
 See WORKLOAD.md §3.3 step 2.
 
 This is the same teacher pipeline that produces outputs/teacher/, but
-re-invoked here with a frozen pinned config so it lives in the eval
+re-invoked here with the frozen teacher config so it lives in the eval
 namespace alongside the other baselines for fair side-by-side comparison.
 """
 
@@ -12,7 +12,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ...contracts import METHOD_BASELINE_TEACHER_ONLY, OutputSidecar
+from ...contracts import OutputSidecar
+from ._utils import BaselineRuntimeConfig, run_single_baseline_cli
 
 
 def run_teacher_only(
@@ -22,9 +23,26 @@ def run_teacher_only(
     alpha: float,
     output_path: Path,
     seed: int = 42,
+    runtime: BaselineRuntimeConfig | None = None,
 ) -> OutputSidecar:
-    """Wraps src.teacher.run_teacher with a pinned config for eval."""
-    raise NotImplementedError(
-        "Person C: import src.teacher.pipeline.run_teacher and invoke "
-        "it with the eval-pinned config in configs/eval.yaml."
+    """Invoke Person A's teacher pipeline with the frozen teacher config."""
+
+    from ...teacher.pipeline import run_teacher
+
+    return run_teacher(
+        source_video=source_video,
+        reference_image=reference_image,
+        prompt=prompt,
+        alpha=alpha,
+        output_path=output_path,
+        seed=seed,
+        config_path=Path("configs/teacher.yaml"),
     )
+
+
+def main(argv: list[str] | None = None) -> None:
+    run_single_baseline_cli(run_teacher_only, __doc__ or "", argv=argv)
+
+
+if __name__ == "__main__":
+    main()

@@ -34,38 +34,33 @@ dependencies = [
     "einops",
     "omegaconf",
     "huggingface_hub[cli]",
-
     # Vision tools
     "opencv-python",
     "mediapipe",
     "Pillow",
     "scikit-image",
     "kornia",
-
     # Video / IO
     "imageio[ffmpeg]",
     "av",
     "webdataset",
     "decord",
-
     # Eval encoders
     "ftfy",
     "regex",
     "open_clip_torch",
-
     # Configuration & UX
     "pyyaml",
     "tqdm",
     "rich",
     "typer",
-
     # Human-study UI
     "streamlit",
-
     # Notebooks
     "jupyter",
     "matplotlib",
     "seaborn",
+    "controlnet-aux>=0.0.10",
 ]
 
 [dependency-groups]

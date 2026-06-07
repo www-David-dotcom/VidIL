@@ -9,7 +9,7 @@ this directory during Week 1:
     # PTDiffusionGenerator class under this package, exposing:
     #     PTDiffusionGenerator.generate(reference, prompt, structure, alpha)
 
-The α parameter is internally composed from:
+The alpha parameter is internally composed from:
     direct_transfer_steps     (configs/teacher.yaml)
     decayed_transfer_steps
     async_ahead_steps
@@ -31,4 +31,7 @@ class PTDiffusionGenerator:
         )
 
     def generate(self, reference, prompt: str, structure, alpha: float):
-        raise NotImplementedError
+        raise NotImplementedError(
+            "Person A: implement after vendoring upstream PTDiffusion "
+            "(WORKLOAD.md §3.1 step 4)."
+        )

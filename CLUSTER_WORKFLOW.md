@@ -67,6 +67,27 @@ Some model repositories may require accepting licenses or logging in.
 
 ```bash
 uv run hf auth login
+bash scripts/download_weights.sh
+```
+
+The download scripts default to cluster-safe Hugging Face settings:
+
+```bash
+HF_MAX_WORKERS=1              # serial snapshot download workers
+HF_HUB_DISABLE_XET=1          # avoid Xet's extra transfer machinery on clusters
+HF_HUB_ENABLE_HF_TRANSFER=0   # avoid high-concurrency hf_transfer by default
+HF_HUB_DISABLE_PROGRESS_BARS=1
+OMP_NUM_THREADS=1
+MKL_NUM_THREADS=1
+OPENBLAS_NUM_THREADS=1
+NUMEXPR_NUM_THREADS=1
+```
+
+These settings are intentional. On some shared A100 cluster nodes, large `hf download` snapshots can otherwise trigger kernel watchdog messages like `BUG: soft lockup - CPU stuck for 22s` because many Python/download workers and filesystem writes contend at once. If downloads are still noisy, run them inside an interactive allocation with a local `$SLURM_TMPDIR`, keep `HF_MAX_WORKERS=1`, and ask the cluster admin to check node/filesystem health if soft-lockup messages persist.
+
+The script writes into `weights/` by default. To place weights on shared scratch:
+
+```bash
 export WEIGHTS_DIR=/path/to/shared/weights
 source ./venv/bin/activate
 bash scripts/download_weights.sh
@@ -76,6 +97,13 @@ ln -sfn "$WEIGHTS_DIR" weights
 Required weights include SD 1.5, AnimateDiff v3, ControlNet softedge/depth/QR-Monster, IP-Adapter, SAM2, Grounding DINO, DPT/MiDaS, CLIP-L, DINOv2, and the MediaPipe face landmarker task file.
 
 ## 4. Download raw datasets
+
+```bash
+bash scripts/download_data.sh
+```
+
+`download_data.sh` uses the same serial, low-thread Hugging Face settings as `download_weights.sh`. Keep those defaults on shared filesystems unless the cluster administrator confirms higher concurrency is safe.
+
 The script downloads raw sources into `data/raw/`. If using shared storage:
 
 ```bash

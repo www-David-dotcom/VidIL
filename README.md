@@ -2,7 +2,7 @@
 
 A 3-week multimodal-learning project that generates videos with **dual visual readings**: each output video looks like one thing up close (e.g. a Dalmatian playing) and another thing from far away or when blurred (e.g. Cai Xukun playing basketball).
 
-See [proposal/proposal.md](proposal/proposal.md) for the original course proposal and [WORKLOAD.md](WORKLOAD.md) for the implementation plan and team workload split.
+See [WORKLOAD.md](WORKLOAD.md) for the implementation plan and team workload split.
 
 ## Canonical demo
 
@@ -21,7 +21,7 @@ See [proposal/proposal.md](proposal/proposal.md) for the original course proposa
 project-root/
 ├── README.md            ← you are here
 ├── WORKLOAD.md          ← implementation plan, contracts, who-does-what
-├── proposal/            ← original course proposal
+├── CLUSTER_WORKFLOW.md  ← end-to-end A100 cluster runbook
 ├── configs/             ← teacher / student / eval YAML configs
 ├── data/                ← references (committed), source videos & triplets (gitignored)
 ├── src/                 ← all source code (see Contracts below)
@@ -55,9 +55,6 @@ bash scripts/download_weights.sh
 bash scripts/download_data.sh
 #    Windows PowerShell alternative:
 #    powershell -ExecutionPolicy Bypass -File scripts/download_data.ps1
-
-# 5. Smoke test
-uv run pytest tests/ -q
 ```
 
 Adding / removing dependencies:
@@ -85,7 +82,8 @@ uv run python -m src.pipeline --student \
     --reference data/references/dalmatian.jpg \
     --prompt "a black-and-white dotted dog playing, running, jumping outdoors" \
     --alpha 0.5 \
-    --output outputs/student/cxk_dalmatian.mp4
+    --output outputs/student/cxk_dalmatian.mp4 \
+    --checkpoint outputs/student_ckpts/best.pt
 ```
 
 ## The three contracts (read [src/contracts.py](src/contracts.py))

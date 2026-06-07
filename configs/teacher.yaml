@@ -37,3 +37,4 @@ generation:
 
 device: "cuda"
 dtype: "fp16"
+weights_dir: "weights"

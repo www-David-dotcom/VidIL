@@ -4,7 +4,14 @@
 .vscode
 .claude
 .mcp.json
-*.syntex.gz
+
+# Proposal/report artifacts are kept outside source control
+proposal/
+*.synctex.gz
+*.aux
+*.fdb_latexmk
+*.fls
+*.out
 
 # Python
 __pycache__/
@@ -25,6 +32,7 @@ venv/
 env/
 
 # Project — large artifacts that must NOT be committed
+data/raw/
 data/source_videos/
 data/structures/
 data/training_triplets/

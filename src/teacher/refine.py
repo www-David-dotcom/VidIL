@@ -14,6 +14,9 @@ tensor<->PIL conversions are pure.
 
 from __future__ import annotations
 
+from functools import lru_cache
+from pathlib import Path
+
 import torch
 
 
@@ -44,6 +47,7 @@ def _from_pil(image) -> torch.Tensor:
     return torch.from_numpy(arr).float().div_(255.0).permute(2, 0, 1).contiguous()
 
 
+@lru_cache(maxsize=1)
 def _load_refiner():
     """Lazily build the SD 1.5 ControlNet img2img pipeline with IP-Adapter."""
     from diffusers import (
@@ -51,15 +55,48 @@ def _load_refiner():
         StableDiffusionControlNetImg2ImgPipeline,
     )
 
+    from ..contracts import WEIGHTS_ROOT
+    from ..io_util import resolve_device
+
+    device = resolve_device("cuda")
+    dtype = torch.float16 if device.type == "cuda" else torch.float32
     controlnets = [
-        ControlNetModel.from_pretrained("lllyasviel/control_v11p_sd15_softedge"),
-        ControlNetModel.from_pretrained("lllyasviel/control_v11f1p_sd15_depth"),
+        ControlNetModel.from_pretrained(
+            _model_path_or_id("controlnet-softedge-sd15", "lllyasviel/control_v11p_sd15_softedge"),
+            torch_dtype=dtype,
+        ),
+        ControlNetModel.from_pretrained(
+            _model_path_or_id("controlnet-depth-sd15", "lllyasviel/control_v11f1p_sd15_depth"),
+            torch_dtype=dtype,
+        ),
     ]
     pipe = StableDiffusionControlNetImg2ImgPipeline.from_pretrained(
-        "stable-diffusion-v1-5/stable-diffusion-v1-5", controlnet=controlnets
+        _model_path_or_id("sd15", "stable-diffusion-v1-5/stable-diffusion-v1-5"),
+        controlnet=controlnets,
+        torch_dtype=dtype,
+        safety_checker=None,
+        requires_safety_checker=False,
     )
-    pipe.load_ip_adapter("h94/IP-Adapter", subfolder="models", weight_name="ip-adapter-plus_sd15.bin")
+    pipe.load_ip_adapter(
+        _model_path_or_id("ip-adapter", "h94/IP-Adapter"),
+        subfolder="models",
+        weight_name="ip-adapter-plus_sd15.bin",
+    )
+    pipe.to(device)
+    if hasattr(pipe, "enable_vae_slicing"):
+        pipe.enable_vae_slicing()
+    if hasattr(pipe, "enable_vae_tiling"):
+        pipe.enable_vae_tiling()
+    if device.type == "cuda":
+        torch.backends.cuda.matmul.allow_tf32 = True
     return pipe
+
+
+def _model_path_or_id(relative_dir: str, model_id: str) -> str:
+    from ..contracts import WEIGHTS_ROOT
+
+    local = Path(WEIGHTS_ROOT) / relative_dir
+    return str(local) if local.exists() else model_id
 
 
 def refine_intermediate(

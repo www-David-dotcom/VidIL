@@ -12,7 +12,7 @@ The three contracts:
                                                    src.student.train,
                                                    src.student.inference
 
-2. TRAINING TRIPLET           (S, R, alpha, target)
+2. TRAINING TRIPLET           (S, flow, R, alpha, target)
                                      — produced by src.teacher.data_factory
                                        consumed by src.student.train
 
@@ -104,11 +104,29 @@ def assert_structure_tensor(s: torch.Tensor) -> None:
 #   {key}.reference.jpg   — RGB JPEG, 1024x1024
 #   {key}.alpha.txt       — one float in [0, 1]
 #   {key}.target.mp4      — H.264, 24 fps, 16 frames @ 512x512
+#   {key}.flow.pt         — (T-1, 2, H, W) forward flow, dx/dy in pixels
 
 TRIPLET_FRAMES = 16
 TRIPLET_REFERENCE_SIZE = 1024
 TRIPLET_TARGET_SIZE = 512
 TRIPLET_FPS = 24
+FLOW_CHANNELS = 2
+
+
+def assert_flow_tensor(flow: torch.Tensor, n_frames: int | None = None) -> None:
+    """Validate a forward-flow tensor used by Contract 2."""
+    if flow.ndim != 4:
+        raise ValueError(f"flow tensor must be 4D (T-1,2,H,W); got {flow.shape}")
+    if flow.shape[1] != FLOW_CHANNELS:
+        raise ValueError(f"flow tensor channel dim must be 2 (dx, dy); got {flow.shape[1]}")
+    if n_frames is not None and flow.shape[0] != n_frames - 1:
+        raise ValueError(
+            f"flow tensor time dim must be n_frames-1={n_frames - 1}; got {flow.shape[0]}"
+        )
+    if flow.dtype != torch.float32:
+        raise ValueError(f"flow tensor dtype must be float32; got {flow.dtype}")
+    if not torch.isfinite(flow).all():
+        raise ValueError("flow tensor must contain only finite values")
 
 
 class TripletSample(TypedDict):
@@ -119,6 +137,7 @@ class TripletSample(TypedDict):
     reference: torch.Tensor   # (3, 1024, 1024) float32 in [0, 1]
     alpha: float              # in [0, 1]
     target: torch.Tensor      # (T, 3, 512, 512) float32 in [0, 1]
+    flow: torch.Tensor        # (T-1, 2, 512, 512) float32 forward flow
 
 
 def triplet_shard_path(index: int, root: Path = TRIPLETS_DIR) -> Path:

@@ -34,9 +34,13 @@ def _run_dpt(frames: torch.Tensor, model: str, device: str) -> torch.Tensor:
     """Lazily run DPT on ``(T,3,H,W)`` frames -> raw ``(T, H, W)`` depth."""
     from transformers import AutoImageProcessor, DPTForDepthEstimation
 
+    from ..contracts import WEIGHTS_ROOT
+
     dev = resolve_device(device)
-    processor = AutoImageProcessor.from_pretrained(model)
-    net = DPTForDepthEstimation.from_pretrained(model).to(dev).eval()
+    local = WEIGHTS_ROOT / "dpt-midas"
+    source = str(local) if local.exists() else model
+    processor = AutoImageProcessor.from_pretrained(source)
+    net = DPTForDepthEstimation.from_pretrained(source).to(dev).eval()
 
     _, _, H, W = frames.shape
     images = list(

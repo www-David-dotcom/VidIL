@@ -31,6 +31,7 @@ data/
   - `{key}.reference.jpg`  — RGB JPEG, 1024×1024.
   - `{key}.alpha.txt`      — one float in `[0, 1]`.
   - `{key}.target.mp4`     — H.264, 24 fps, 16 frames at 512×512 — the teacher's output.
+  - `{key}.flow.pt`        — `(T-1, 2, H, W)` RAFT forward optical flow from the source clip, channel 0 = dx and channel 1 = dy in pixels.
 - See `src.contracts.TripletSample` for the deserialized type.
 
 ### Eval pair — `eval_pairs.json`

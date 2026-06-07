@@ -3,7 +3,6 @@
 # First-time setup:
 #     curl -LsSf https://astral.sh/uv/install.sh | sh        # install uv
 #     uv sync                                                 # install deps + create .venv
-#     uv run pytest tests/ -q                                 # smoke test
 #
 # Add a dependency:
 #     uv add diffusers
@@ -33,7 +32,7 @@ dependencies = [
     "safetensors",
     "einops",
     "omegaconf",
-    "huggingface_hub[cli]",
+    "huggingface_hub",
     # Vision tools
     "opencv-python",
     "mediapipe",
@@ -65,7 +64,6 @@ dependencies = [
 
 [dependency-groups]
 dev = [
-    "pytest",
     "pre-commit",
     "ruff",
 ]
@@ -98,7 +96,3 @@ select = ["E", "F", "I", "W", "UP", "B", "RUF"]
 ignore = [
     "E501",   # let formatter handle long lines
 ]
-
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-addopts = "-ra -q"

@@ -33,15 +33,19 @@ echo "==> [5/8] IP-Adapter (h94)"
 hf download h94/IP-Adapter --local-dir "$WEIGHTS_DIR/ip-adapter"
 hf download h94/IP-Adapter-FaceID --local-dir "$WEIGHTS_DIR/ip-adapter-faceid"
 
-echo "==> [6/8] SAM 2 (segmentation, video-aware)"
+echo "==> [6/9] SAM 2 (segmentation, video-aware)"
 hf download facebook/sam2-hiera-base-plus \
     --local-dir "$WEIGHTS_DIR/sam2"
 
-echo "==> [7/8] DPT depth"
+echo "==> [7/9] Grounding DINO"
+hf download IDEA-Research/grounding-dino-base \
+    --local-dir "$WEIGHTS_DIR/grounding-dino-base"
+
+echo "==> [8/9] DPT depth"
 hf download intel/dpt-hybrid-midas \
     --local-dir "$WEIGHTS_DIR/dpt-midas"
 
-echo "==> [8/8] Eval encoders (CLIP-L + DINOv2-base)"
+echo "==> [9/9] Eval encoders (CLIP-L + DINOv2-base)"
 hf download openai/clip-vit-large-patch14 \
     --local-dir "$WEIGHTS_DIR/clip-vit-l"
 hf download facebook/dinov2-base \

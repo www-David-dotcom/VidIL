@@ -60,6 +60,12 @@ After freeze, **never re-roll a broken pair** — replace it with a deterministi
 bash scripts/download_data.sh
 ```
 
+On Windows PowerShell, run:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/download_data.ps1
+```
+
 Pulls:
 - `SwayStar123/CelebV-HQ` (face videos, training pool)
 - `vinthony/HDTF` (talking-head, eval pool)

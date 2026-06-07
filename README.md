@@ -53,6 +53,8 @@ bash scripts/download_weights.sh
 
 # 4. Pull datasets (CelebV-HQ + HDTF subsets + Places365)
 bash scripts/download_data.sh
+#    Windows PowerShell alternative:
+#    powershell -ExecutionPolicy Bypass -File scripts/download_data.ps1
 
 # 5. Smoke test
 uv run pytest tests/ -q

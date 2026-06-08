@@ -67,7 +67,6 @@ Some model repositories may require accepting licenses or logging in.
 
 ```bash
 uv run hf auth login
-bash scripts/download_weights.sh
 ```
 
 The download scripts default to cluster-safe Hugging Face settings:
@@ -97,14 +96,6 @@ ln -sfn "$WEIGHTS_DIR" weights
 Required weights include SD 1.5, AnimateDiff v3, ControlNet softedge/depth/QR-Monster, IP-Adapter, SAM2, Grounding DINO, DPT/MiDaS, CLIP-L, DINOv2, and the MediaPipe face landmarker task file.
 
 ## 4. Download raw datasets
-
-```bash
-bash scripts/download_data.sh
-```
-
-`download_data.sh` uses the same serial, low-thread Hugging Face settings as `download_weights.sh`. Keep those defaults on shared filesystems unless the cluster administrator confirms higher concurrency is safe.
-
-The script downloads raw sources into `data/raw/`. If using shared storage:
 
 ```bash
 export DATA_DIR=/path/to/shared/data

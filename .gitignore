@@ -36,7 +36,7 @@ data/raw/
 data/source_videos/
 data/structures/
 data/training_triplets/
-weights/
+weights
 outputs/teacher/
 outputs/student/
 outputs/student_ckpts/

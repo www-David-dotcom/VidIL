@@ -12,6 +12,16 @@ WEIGHTS_DIR="${WEIGHTS_DIR:-./weights}"
 HF_MAX_WORKERS="${HF_MAX_WORKERS:-1}"
 HF_NICE="${HF_NICE:-10}"
 
+if command -v hf >/dev/null 2>&1; then
+    HF_CMD=(hf)
+elif command -v uv >/dev/null 2>&1; then
+    HF_CMD=(uv run hf)
+else
+    echo "ERROR: neither 'hf' nor 'uv' is available on PATH." >&2
+    echo "Install uv and run 'uv sync', or install huggingface_hub with the CLI extra." >&2
+    exit 127
+fi
+
 # Cluster-safe Hugging Face defaults. Large snapshot downloads can otherwise
 # spawn many Python workers and stress shared filesystems hard enough to trigger
 # kernel soft-lockup watchdog messages on some clusters.
@@ -33,7 +43,7 @@ fi
 mkdir -p "$WEIGHTS_DIR" "${HF_HOME:-$WEIGHTS_DIR/.hf-home}" "${HF_HUB_CACHE:-$WEIGHTS_DIR/.hf-cache}"
 
 hf_download() {
-    nice -n "$HF_NICE" hf download "$@" --max-workers "$HF_MAX_WORKERS"
+    nice -n "$HF_NICE" "${HF_CMD[@]}" download "$@" --max-workers "$HF_MAX_WORKERS"
 }
 
 echo "==> Hugging Face download settings: HF_MAX_WORKERS=$HF_MAX_WORKERS, HF_HUB_DISABLE_XET=$HF_HUB_DISABLE_XET"
@@ -81,8 +91,16 @@ hf_download facebook/dinov2-base \
 
 # MediaPipe Face Landmarker (not on HF; pulled from Google CDN)
 echo "==> MediaPipe Face Landmarker"
-curl -L -o "$WEIGHTS_DIR/face_landmarker_v2_with_blendshapes.task" \
-    "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker_v2_with_blendshapes/float16/1/face_landmarker_v2_with_blendshapes.task"
+# The MediaPipe task bundle includes face landmarks and blendshape prediction.
+# Keep the historical local filename because src/structure/landmarks.py expects it.
+curl -fL --retry 5 --retry-delay 5 --connect-timeout 30 \
+    -o "$WEIGHTS_DIR/face_landmarker_v2_with_blendshapes.task" \
+    "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/latest/face_landmarker.task"
+if [[ ! -s "$WEIGHTS_DIR/face_landmarker_v2_with_blendshapes.task" ]] || \
+   grep -q "<Error>" "$WEIGHTS_DIR/face_landmarker_v2_with_blendshapes.task"; then
+    echo "ERROR: MediaPipe Face Landmarker download produced an invalid task file." >&2
+    exit 1
+fi
 
 # RAFT (loaded automatically by torchvision; no manual download needed)
 

@@ -32,7 +32,7 @@ venv/
 env/
 
 # Project — large artifacts that must NOT be committed
-data/raw/
+data/raw
 data/source_videos/
 data/structures/
 data/training_triplets/

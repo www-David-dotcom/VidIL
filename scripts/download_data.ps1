@@ -1,10 +1,12 @@
 Param(
-    [string]$DataDir = $(if ($env:DATA_DIR) { $env:DATA_DIR } else { "./data" })
+    [string]$DataDir = $(if ($env:DATA_DIR) { $env:DATA_DIR } else { "./data" }),
+    [int]$MaxWorkers = $(if ($env:HF_MAX_WORKERS) { [int]$env:HF_MAX_WORKERS } else { 1 })
 )
 
 # Download datasets listed in WORKLOAD.md section 2 (Dataset).
 #
-# All datasets are ungated. Total disk: about 50 GB, mostly CelebV-HQ.
+# Disk use depends on the selected subsets: CelebV-HQ videos.tar, HDTF
+# videos.zip, full Places365-256, and LAION metadata.
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
@@ -15,7 +17,7 @@ function Invoke-HfDownload {
         [string[]]$Arguments
     )
 
-    & hf @Arguments
+    & hf @Arguments --max-workers $MaxWorkers
     if ($LASTEXITCODE -ne 0) {
         throw "hf failed with exit code $LASTEXITCODE"
     }
@@ -41,15 +43,14 @@ New-Item -ItemType Directory -Force -Path $rawDir | Out-Null
 
 Write-Host "==> [1/4] CelebV-HQ (face videos, training pool)"
 Invoke-HfDownload @(
-    "download", "SwayStar123/CelebV-HQ",
+    "download", "SwayStar123/CelebV-HQ", "videos.tar",
     "--repo-type", "dataset",
-    "--local-dir", (Join-Path $DataDir "raw/celebv-hq"),
-    "--include", "0000[0-9]*.tar"
+    "--local-dir", (Join-Path $DataDir "raw/celebv-hq")
 )
 
 Write-Host "==> [2/4] HDTF (talking-head, eval pool)"
 Invoke-HfDownload @(
-    "download", "vinthony/HDTF",
+    "download", "global-optima-research/HDTF", "videos.zip", "metadata.csv",
     "--repo-type", "dataset",
     "--local-dir", (Join-Path $DataDir "raw/hdtf")
 )
@@ -76,7 +77,22 @@ if (Test-Path -LiteralPath $rawDir) {
     }
 }
 
+$requiredFiles = @(
+    (Join-Path $DataDir "raw/celebv-hq/videos.tar"),
+    (Join-Path $DataDir "raw/hdtf/videos.zip"),
+    (Join-Path $DataDir "raw/hdtf/metadata.csv")
+)
+foreach ($required in $requiredFiles) {
+    if (-not (Test-Path -LiteralPath $required)) {
+        throw "expected downloaded file is missing: $required"
+    }
+    if ((Get-Item -LiteralPath $required).Length -le 0) {
+        throw "expected downloaded file is empty: $required"
+    }
+}
+
 Write-Host ""
 Write-Host ("Done. Total: {0}" -f (Format-ByteSize $totalBytes))
 Write-Host ""
-Write-Host "Next: run python -m scripts.make_eval_pairs to freeze 30 (video,ref) pairs."
+Write-Host "Next: normalize/extract videos into data/source_videos/{train,eval,demo}/ and curate references into data/references/."
+Write-Host "Then run python -m scripts.make_eval_pairs to freeze 30 (video,ref) pairs."

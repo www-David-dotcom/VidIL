@@ -33,7 +33,9 @@ env/
 
 # Project — large artifacts that must NOT be committed
 data/raw
-data/source_videos/
+data/source_videos/eval
+data/source_videos/train
+data/references
 data/structures/
 data/training_triplets/
 weights

@@ -95,7 +95,7 @@ def write_video_frames(frames: torch.Tensor, path: str | Path, fps: int = 24) ->
         fps=fps,
         codec="libx264",
         macro_block_size=16,
-        output_params=["-pix_fmt", "yuv420p"],
+        pixelformat="yuv420p",
     )
     try:
         for frame in arr:

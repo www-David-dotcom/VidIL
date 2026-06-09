@@ -1,6 +1,6 @@
-# A100 Cluster Experiment Workflow
+# Cluster Experiment Workflow
 
-This runbook describes the full production workflow for the Temporal Hidden-Portrait Illusion project after merging Person A, Person B, and Person C work. It assumes a SLURM cluster with A100 GPUs, shared storage, internet/Hugging Face access, and enough disk for raw data, generated triplets, checkpoints, videos, and metrics.
+This runbook describes the full production workflow for the Temporal Hidden-Portrait Illusion project after merging Person A, Person B, and Person C work. It assumes a GPU cluster or shared compute environment with A100 GPUs, shared storage, internet/Hugging Face access, and enough disk for raw data, generated triplets, checkpoints, videos, and metrics.
 
 ## 0. What the final pipeline produces
 
@@ -59,43 +59,27 @@ For CUDA-specific PyTorch wheels, uncomment the CUDA index block in `pyproject.t
 uv sync
 ```
 
-No local smoke tests are required by this workflow. Runtime validation happens through the cluster jobs below.
+No local smoke tests are required by this workflow. Runtime validation happens through the cluster commands below.
 
 ## 3. Authenticate with Hugging Face and download weights
 
-Some model repositories may require accepting licenses or logging in.
+Some model repositories may require accepting licenses or logging in. Remember to manually authenticate LAION dataset for access in the browser at hugginface. Then run:
 
 ```bash
 uv run hf auth login
 ```
 
-The download scripts default to cluster-safe Hugging Face settings:
-
-```bash
-HF_MAX_WORKERS=1              # serial snapshot download workers
-HF_HUB_DISABLE_XET=1          # avoid Xet's extra transfer machinery on clusters
-HF_HUB_ENABLE_HF_TRANSFER=0   # avoid high-concurrency hf_transfer by default
-HF_HUB_DISABLE_PROGRESS_BARS=1
-OMP_NUM_THREADS=1
-MKL_NUM_THREADS=1
-OPENBLAS_NUM_THREADS=1
-NUMEXPR_NUM_THREADS=1
-```
-
-These settings are intentional. On some shared A100 cluster nodes, large `hf download` snapshots can otherwise trigger kernel watchdog messages like `BUG: soft lockup - CPU stuck for 22s` because many Python/download workers and filesystem writes contend at once. If downloads are still noisy, run them inside an interactive allocation with a local `$SLURM_TMPDIR`, keep `HF_MAX_WORKERS=1`, and ask the cluster admin to check node/filesystem health if soft-lockup messages persist.
-
 The script writes into `weights/` by default. To place weights on shared scratch:
 
 ```bash
 export WEIGHTS_DIR=/path/to/shared/weights
-source ./venv/bin/activate
 bash scripts/download_weights.sh
 ln -sfn "$WEIGHTS_DIR" weights
 ```
 
 Required weights include SD 1.5, AnimateDiff v3, ControlNet softedge/depth/QR-Monster, IP-Adapter, SAM2, Grounding DINO, DPT/MiDaS, CLIP-L, DINOv2, and the MediaPipe face landmarker task file.
 
-## 4. Download raw datasets
+## 4. Download and normalize raw datasets
 
 ```bash
 export DATA_DIR=/path/to/shared/data
@@ -103,20 +87,43 @@ bash scripts/download_data.sh
 ln -sfn "$DATA_DIR/raw" data/raw
 ```
 
+The download step leaves raw archives and parquet files under:
+
+```text
+data/raw/celebv-hq/videos.tar
+data/raw/hdtf/videos.zip
+data/raw/hdtf/metadata.csv
+data/raw/places365-256/**/*.parquet
+data/raw/laion-aes-475/**/*.parquet
+```
+
 The data factory enumerates `data/source_videos/**/*.mp4` and `data/references/**/*.{jpg,jpeg,png}`. Before launching the data factory, normalize/extract your training/eval/demo clips into the expected layout:
+
+```bash
+uv run python -m scripts.normalize_data --data-root data
+```
+
+The normalizer processes all raw videos and embedded parquet references by default and shows progress bars for each dataset. For smaller test runs, optionally cap outputs with `--max-train-videos N`, `--max-eval-videos N`, and/or `--max-reference-pictures N`; omitting them means no limit.
+
+The normalizer writes:
 
 ```text
 data/source_videos/train/*.mp4
 data/source_videos/eval/*.mp4
 data/source_videos/demo/*.mp4
 data/references/*.jpg
+data/normalization_manifest.json
 ```
 
-Training clips must have at least 16 decodable frames. The project normalizes generated triplets to 16 frames at 512×512.
+Training clips must have at least 16 decodable frames. The project normalizes generated triplets to 16 frames at 512×512. The normalizer streams `videos.tar`, `videos.zip`, and parquet row groups; it does not unpack full raw datasets or load full parquet files into memory. Existing valid outputs are skipped by default. 
+
+LAION Aesthetics parquet files may contain URL metadata rather than embedded image bytes. The normalizer intentionally does not download remote LAION image URLs; if LAION produces too few embedded references, replace or augment auto-normalized references with hand-curated 1024×1024 images before freezing eval pairs.
+
+Team-owned demo clips are not generated automatically. Copy curated demo clips manually into `data/source_videos/demo/`.
 
 ## 5. Freeze the eval pairs
 
-`data/eval_pairs.json` must contain the final 30 eval pairs before running evaluation. If Person C has not filled it yet, edit or implement `scripts/make_eval_pairs.py` deterministically, then run:
+`data/eval_pairs.json` must contain the final 30 eval pairs before running evaluation. Freeze eval pairs only after normalization has produced stable `data/source_videos/eval/` and `data/references/` contents. If Person C has not filled it yet, edit or implement `scripts/make_eval_pairs.py` deterministically, then run:
 
 ```bash
 uv run python -m scripts.make_eval_pairs --freeze --output data/eval_pairs.json
@@ -125,12 +132,6 @@ uv run python -m scripts.make_eval_pairs --freeze --output data/eval_pairs.json
 After freezing, do not re-roll eval pairs. If a broken clip is found, replace it with a deterministic substitute and document the substitution.
 
 ## 6. Launch Person A's data factory
-
-Submit the 48-way SLURM array job:
-
-```bash
-sbatch scripts/launch_data_factory.sh
-```
 
 Equivalent direct command for one shard is:
 
@@ -150,12 +151,7 @@ Each shard task:
 4. Keeps only samples passing DINOv2 reference similarity and silhouette-IoU gates.
 5. Writes a WebDataset shard under `data/training_triplets/`.
 
-Monitor logs:
 
-```bash
-squeue -u "$USER"
-tail -f logs/data_factory_<jobid>_<arrayid>.log
-```
 
 The default student config expects:
 
@@ -167,17 +163,12 @@ Regenerate all shards if you change the triplet contract, resolution, frame coun
 
 ## 7. Launch Person B student training
 
-The default SLURM script uses 8 GPUs:
-
-```bash
-sbatch scripts/launch_student_train.sh configs/student.yaml
-```
 
 Equivalent direct command inside an 8×A100 allocation:
 
 ```bash
 uv run accelerate launch \
-  --num_processes 8 \
+  --num_processes [num_processes] \
   --multi_gpu \
   --mixed_precision bf16 \
   -m src.student.train \
@@ -221,15 +212,18 @@ cp configs/student.yaml configs/student_lr5e-5_temp0.7_ref0.1.yaml
 cp configs/student.yaml configs/student_lr1e-4_temp0.3_ref0.2.yaml
 ```
 
-Edit each file's `train.lr`, `loss.temporal`, `loss.ref`, and `train.checkpoint_dir`, then submit up to five 8-GPU jobs:
+Edit each file's `train.lr`, `loss.temporal`, `loss.ref`, and `train.checkpoint_dir`, then launch up to five training commands on available 8-GPU allocations:
 
 ```bash
-for cfg in configs/student_*.yaml; do
-  sbatch scripts/launch_student_train.sh "$cfg"
-done
+uv run accelerate launch \
+  --num_processes 8 \
+  --multi_gpu \
+  --mixed_precision bf16 \
+  -m src.student.train \
+  --config configs/student_lr1e-4_temp0.5_ref0.1.yaml
 ```
 
-Keep one 8×A100 slot free if Person A or Person C jobs are still running.
+Run additional configs the same way when GPUs are available.
 
 ## 9. Generate teacher outputs for eval pairs
 
@@ -245,7 +239,7 @@ uv run python -m src.pipeline --teacher \
   --config configs/teacher.yaml
 ```
 
-For all eval pairs, use a small wrapper or SLURM array that reads `data/eval_pairs.json` and calls `src.pipeline --teacher` for each pair, writing:
+For all eval pairs, use a small wrapper that reads `data/eval_pairs.json` and calls `src.pipeline --teacher` for each pair, writing:
 
 ```text
 outputs/teacher/{eval_pair_id}.mp4
@@ -267,7 +261,7 @@ uv run python -m src.pipeline --student \
   --checkpoint outputs/student_ckpts/best.pt
 ```
 
-For all eval pairs, run the same command in a SLURM array and write:
+For all eval pairs, run the same command from a small wrapper and write:
 
 ```text
 outputs/student/{eval_pair_id}.mp4
@@ -348,7 +342,11 @@ The shard was produced before the production triplet contract was updated. Remov
 
 ```bash
 rm -f data/training_triplets/shard-*.tar
-sbatch scripts/launch_data_factory.sh
+uv run python -m src.teacher.data_factory \
+  --shard-index 0 \
+  --total-shards 48 \
+  --output-dir data/training_triplets \
+  --config configs/teacher.yaml
 ```
 
 ### CUDA out of memory
@@ -363,7 +361,7 @@ Keep `train.n_frames=16` unless you regenerate triplets with a different contrac
 
 ### Missing local weights
 
-Confirm `weights/` exists and contains the subdirectories written by `scripts/download_weights.sh`. The code falls back to Hugging Face model IDs when local directories are absent, but cluster jobs are more reliable with local weights.
+Confirm `weights/` exists and contains the subdirectories written by `scripts/download_weights.sh`. The code falls back to Hugging Face model IDs when local directories are absent, but cluster runs are more reliable with local weights.
 
 ### SAM2 / Grounding DINO import errors
 

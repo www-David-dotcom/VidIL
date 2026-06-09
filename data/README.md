@@ -1,12 +1,12 @@
 # `data/` — input data and intermediate artifacts
 
-Most subdirectories are gitignored. Only `references/` (curated scene/object images) and `eval_pairs.json` (frozen eval set) are committed.
+Most subdirectories are gitignored. `eval_pairs.json` is committed; `references/` holds generated or hand-curated reference images and is ignored except for `.gitkeep`.
 
 ## Layout
 
 ```
 data/
-├── references/                  COMMITTED.  50 curated reference images at 1024×1024.
+├── references/                  gitignored except .gitkeep. Generated/curated reference images at 1024×1024.
 ├── eval_pairs.json              COMMITTED.  30 frozen (source_video, reference, prompt, α) pairs.
 ├── source_videos/               gitignored.  Pulled by scripts/download_data.sh.
 │   ├── train/                       CelebV-HQ + HDTF training pool.

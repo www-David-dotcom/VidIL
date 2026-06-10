@@ -4,8 +4,8 @@
   "pairs": [
     {
       "id": "cxk_dalmatian",
-      "source_video": "data/source_videos/demo/cxk_basketball.mp4",
-      "reference": "data/references/dalmatian.jpg",
+      "source_video": "demo/cxk_basketball.mp4",
+      "reference": "demo/Dalmatian.png",
       "prompt": "a black-and-white dotted dog playing, running, jumping outdoors",
       "alpha": 0.5,
       "tags": ["canonical", "person_to_animal"]

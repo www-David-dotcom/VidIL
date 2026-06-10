@@ -7,6 +7,7 @@ This runbook describes the full production workflow for the Temporal Hidden-Port
 Expected generated artifacts are intentionally ignored by Git:
 
 - `weights/` — pretrained model weights.
+- `demo/` — committed demo pair media tracked with Git LFS.
 - `data/raw/` — downloaded raw datasets.
 - `data/source_videos/` — normalized train/eval/demo clips.
 - `data/structures/` — optional cached structure tensors.
@@ -110,7 +111,6 @@ The normalizer writes:
 ```text
 data/source_videos/train/*.mp4
 data/source_videos/eval/*.mp4
-data/source_videos/demo/*.mp4
 data/references/*.jpg
 data/normalization_manifest.json
 ```
@@ -119,7 +119,14 @@ Training clips must have at least 16 decodable frames. The project normalizes ge
 
 LAION Aesthetics parquet files may contain URL metadata rather than embedded image bytes. The normalizer intentionally does not download remote LAION image URLs; if LAION produces too few embedded references, replace or augment auto-normalized references with hand-curated 1024×1024 images before freezing eval pairs.
 
-Team-owned demo clips are not generated automatically. Copy curated demo clips manually into `data/source_videos/demo/`.
+The canonical demo pair is committed under `demo/` and managed by Git LFS:
+
+```text
+demo/cxk_basketball.mp4
+demo/Dalmatian.png
+```
+
+Keep generated or bulk-normalized videos under `data/source_videos/`; keep only small, intentional demo assets under `demo/`.
 
 ## 5. Freeze the eval pairs
 

@@ -6,8 +6,8 @@ Most subdirectories are gitignored. `eval_pairs.json` is committed; `references/
 
 ```
 data/
-├── references/                  gitignored except .gitkeep. Generated/curated reference images at 1024×1024.
 ├── eval_pairs.json              COMMITTED.  30 frozen (source_video, reference, prompt, α) pairs.
+├── references/                  gitignored. Generated/curated reference images at 1024×1024.
 ├── source_videos/               gitignored.  Pulled by scripts/download_data.sh.
 │   ├── train/                       CelebV-HQ + HDTF training pool.
 │   ├── eval/                        30 clips referenced by eval_pairs.json.
@@ -43,8 +43,8 @@ Frozen at end of Week 1 by `scripts/make_eval_pairs.py`. Schema:
   "pairs": [
     {
       "id": "cxk_dalmatian",
-      "source_video": "data/source_videos/demo/cxk_basketball.mp4",
-      "reference": "data/references/dalmatian.jpg",
+      "source_video": "demo/cxk_basketball.mp4",
+      "reference": "demo/Dalmatian.png",
       "prompt": "a black-and-white dotted dog playing, running, jumping outdoors",
       "alpha": 0.5,
       "tags": ["canonical", "person_to_animal"]

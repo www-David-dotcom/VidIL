@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "frozen": false,
+  "frozen": true,
   "pairs": [
     {
       "id": "cxk_dalmatian",
@@ -8,7 +8,358 @@
       "reference": "demo/Dalmatian.png",
       "prompt": "a black-and-white dotted dog playing, running, jumping outdoors",
       "alpha": 0.5,
-      "tags": ["canonical", "person_to_animal"]
+      "tags": [
+        "canonical",
+        "person_to_animal"
+      ]
+    },
+    {
+      "id": "eval_01_hdtf_000000_b379b1cd_places365_unknown_0000_f695114a",
+      "source_video": "data/source_videos/eval/hdtf_000000_b379b1cd.mp4",
+      "reference": "data/references/places365_unknown_0000_f695114a.jpg",
+      "prompt": "a visually coherent scene matching the reference image",
+      "alpha": 0.2,
+      "tags": [
+        "auto",
+        "hdtf",
+        "normalized_reference"
+      ]
+    },
+    {
+      "id": "eval_02_hdtf_000001_c3e27013_places365_unknown_0001_eb014bf7",
+      "source_video": "data/source_videos/eval/hdtf_000001_c3e27013.mp4",
+      "reference": "data/references/places365_unknown_0001_eb014bf7.jpg",
+      "prompt": "a visually coherent scene matching the reference image",
+      "alpha": 0.4,
+      "tags": [
+        "auto",
+        "hdtf",
+        "normalized_reference"
+      ]
+    },
+    {
+      "id": "eval_03_hdtf_000002_704d36f9_places365_unknown_0002_039cd719",
+      "source_video": "data/source_videos/eval/hdtf_000002_704d36f9.mp4",
+      "reference": "data/references/places365_unknown_0002_039cd719.jpg",
+      "prompt": "a visually coherent scene matching the reference image",
+      "alpha": 0.6,
+      "tags": [
+        "auto",
+        "hdtf",
+        "normalized_reference"
+      ]
+    },
+    {
+      "id": "eval_04_hdtf_000003_4efdd5e5_places365_unknown_0003_d0c7361b",
+      "source_video": "data/source_videos/eval/hdtf_000003_4efdd5e5.mp4",
+      "reference": "data/references/places365_unknown_0003_d0c7361b.jpg",
+      "prompt": "a visually coherent scene matching the reference image",
+      "alpha": 0.8,
+      "tags": [
+        "auto",
+        "hdtf",
+        "normalized_reference"
+      ]
+    },
+    {
+      "id": "eval_05_hdtf_000004_7ea1e329_places365_unknown_0004_d1cf5948",
+      "source_video": "data/source_videos/eval/hdtf_000004_7ea1e329.mp4",
+      "reference": "data/references/places365_unknown_0004_d1cf5948.jpg",
+      "prompt": "a visually coherent scene matching the reference image",
+      "alpha": 0.2,
+      "tags": [
+        "auto",
+        "hdtf",
+        "normalized_reference"
+      ]
+    },
+    {
+      "id": "eval_06_hdtf_000005_e659b4f3_places365_unknown_0005_a4f3fbf2",
+      "source_video": "data/source_videos/eval/hdtf_000005_e659b4f3.mp4",
+      "reference": "data/references/places365_unknown_0005_a4f3fbf2.jpg",
+      "prompt": "a visually coherent scene matching the reference image",
+      "alpha": 0.4,
+      "tags": [
+        "auto",
+        "hdtf",
+        "normalized_reference"
+      ]
+    },
+    {
+      "id": "eval_07_hdtf_000006_7ab0ff15_places365_unknown_0006_8d790e33",
+      "source_video": "data/source_videos/eval/hdtf_000006_7ab0ff15.mp4",
+      "reference": "data/references/places365_unknown_0006_8d790e33.jpg",
+      "prompt": "a visually coherent scene matching the reference image",
+      "alpha": 0.6,
+      "tags": [
+        "auto",
+        "hdtf",
+        "normalized_reference"
+      ]
+    },
+    {
+      "id": "eval_08_hdtf_000007_17b00093_places365_unknown_0007_ef3b609e",
+      "source_video": "data/source_videos/eval/hdtf_000007_17b00093.mp4",
+      "reference": "data/references/places365_unknown_0007_ef3b609e.jpg",
+      "prompt": "a visually coherent scene matching the reference image",
+      "alpha": 0.8,
+      "tags": [
+        "auto",
+        "hdtf",
+        "normalized_reference"
+      ]
+    },
+    {
+      "id": "eval_09_hdtf_000008_29345c20_places365_unknown_0008_ccf337e3",
+      "source_video": "data/source_videos/eval/hdtf_000008_29345c20.mp4",
+      "reference": "data/references/places365_unknown_0008_ccf337e3.jpg",
+      "prompt": "a visually coherent scene matching the reference image",
+      "alpha": 0.2,
+      "tags": [
+        "auto",
+        "hdtf",
+        "normalized_reference"
+      ]
+    },
+    {
+      "id": "eval_10_hdtf_000009_04afe653_places365_unknown_0009_1b5f42f6",
+      "source_video": "data/source_videos/eval/hdtf_000009_04afe653.mp4",
+      "reference": "data/references/places365_unknown_0009_1b5f42f6.jpg",
+      "prompt": "a visually coherent scene matching the reference image",
+      "alpha": 0.4,
+      "tags": [
+        "auto",
+        "hdtf",
+        "normalized_reference"
+      ]
+    },
+    {
+      "id": "eval_11_hdtf_000010_8644adbe_places365_unknown_0010_3f05d2af",
+      "source_video": "data/source_videos/eval/hdtf_000010_8644adbe.mp4",
+      "reference": "data/references/places365_unknown_0010_3f05d2af.jpg",
+      "prompt": "a visually coherent scene matching the reference image",
+      "alpha": 0.6,
+      "tags": [
+        "auto",
+        "hdtf",
+        "normalized_reference"
+      ]
+    },
+    {
+      "id": "eval_12_hdtf_000011_1b0326c6_places365_unknown_0011_ae7d4a70",
+      "source_video": "data/source_videos/eval/hdtf_000011_1b0326c6.mp4",
+      "reference": "data/references/places365_unknown_0011_ae7d4a70.jpg",
+      "prompt": "a visually coherent scene matching the reference image",
+      "alpha": 0.8,
+      "tags": [
+        "auto",
+        "hdtf",
+        "normalized_reference"
+      ]
+    },
+    {
+      "id": "eval_13_hdtf_000012_3484c85b_places365_unknown_0012_1b44ce08",
+      "source_video": "data/source_videos/eval/hdtf_000012_3484c85b.mp4",
+      "reference": "data/references/places365_unknown_0012_1b44ce08.jpg",
+      "prompt": "a visually coherent scene matching the reference image",
+      "alpha": 0.2,
+      "tags": [
+        "auto",
+        "hdtf",
+        "normalized_reference"
+      ]
+    },
+    {
+      "id": "eval_14_hdtf_000013_6547646a_places365_unknown_0013_38ff0cb1",
+      "source_video": "data/source_videos/eval/hdtf_000013_6547646a.mp4",
+      "reference": "data/references/places365_unknown_0013_38ff0cb1.jpg",
+      "prompt": "a visually coherent scene matching the reference image",
+      "alpha": 0.4,
+      "tags": [
+        "auto",
+        "hdtf",
+        "normalized_reference"
+      ]
+    },
+    {
+      "id": "eval_15_hdtf_000014_5c460344_places365_unknown_0014_3fc0425b",
+      "source_video": "data/source_videos/eval/hdtf_000014_5c460344.mp4",
+      "reference": "data/references/places365_unknown_0014_3fc0425b.jpg",
+      "prompt": "a visually coherent scene matching the reference image",
+      "alpha": 0.6,
+      "tags": [
+        "auto",
+        "hdtf",
+        "normalized_reference"
+      ]
+    },
+    {
+      "id": "eval_16_hdtf_000015_7b37cc78_places365_unknown_0015_c16aba49",
+      "source_video": "data/source_videos/eval/hdtf_000015_7b37cc78.mp4",
+      "reference": "data/references/places365_unknown_0015_c16aba49.jpg",
+      "prompt": "a visually coherent scene matching the reference image",
+      "alpha": 0.8,
+      "tags": [
+        "auto",
+        "hdtf",
+        "normalized_reference"
+      ]
+    },
+    {
+      "id": "eval_17_hdtf_000016_7276c364_places365_unknown_0016_794bfa62",
+      "source_video": "data/source_videos/eval/hdtf_000016_7276c364.mp4",
+      "reference": "data/references/places365_unknown_0016_794bfa62.jpg",
+      "prompt": "a visually coherent scene matching the reference image",
+      "alpha": 0.2,
+      "tags": [
+        "auto",
+        "hdtf",
+        "normalized_reference"
+      ]
+    },
+    {
+      "id": "eval_18_hdtf_000017_f406c0f8_places365_unknown_0017_a6214ebb",
+      "source_video": "data/source_videos/eval/hdtf_000017_f406c0f8.mp4",
+      "reference": "data/references/places365_unknown_0017_a6214ebb.jpg",
+      "prompt": "a visually coherent scene matching the reference image",
+      "alpha": 0.4,
+      "tags": [
+        "auto",
+        "hdtf",
+        "normalized_reference"
+      ]
+    },
+    {
+      "id": "eval_19_hdtf_000018_f0ce756e_places365_unknown_0018_164b0260",
+      "source_video": "data/source_videos/eval/hdtf_000018_f0ce756e.mp4",
+      "reference": "data/references/places365_unknown_0018_164b0260.jpg",
+      "prompt": "a visually coherent scene matching the reference image",
+      "alpha": 0.6,
+      "tags": [
+        "auto",
+        "hdtf",
+        "normalized_reference"
+      ]
+    },
+    {
+      "id": "eval_20_hdtf_000019_1a4f722c_places365_unknown_0019_01e20fc0",
+      "source_video": "data/source_videos/eval/hdtf_000019_1a4f722c.mp4",
+      "reference": "data/references/places365_unknown_0019_01e20fc0.jpg",
+      "prompt": "a visually coherent scene matching the reference image",
+      "alpha": 0.8,
+      "tags": [
+        "auto",
+        "hdtf",
+        "normalized_reference"
+      ]
+    },
+    {
+      "id": "eval_21_hdtf_000020_7e90636b_places365_unknown_0020_2b25dbbf",
+      "source_video": "data/source_videos/eval/hdtf_000020_7e90636b.mp4",
+      "reference": "data/references/places365_unknown_0020_2b25dbbf.jpg",
+      "prompt": "a visually coherent scene matching the reference image",
+      "alpha": 0.2,
+      "tags": [
+        "auto",
+        "hdtf",
+        "normalized_reference"
+      ]
+    },
+    {
+      "id": "eval_22_hdtf_000021_49272fa3_places365_unknown_0021_ecc07601",
+      "source_video": "data/source_videos/eval/hdtf_000021_49272fa3.mp4",
+      "reference": "data/references/places365_unknown_0021_ecc07601.jpg",
+      "prompt": "a visually coherent scene matching the reference image",
+      "alpha": 0.4,
+      "tags": [
+        "auto",
+        "hdtf",
+        "normalized_reference"
+      ]
+    },
+    {
+      "id": "eval_23_hdtf_000022_41451d02_places365_unknown_0022_57892d25",
+      "source_video": "data/source_videos/eval/hdtf_000022_41451d02.mp4",
+      "reference": "data/references/places365_unknown_0022_57892d25.jpg",
+      "prompt": "a visually coherent scene matching the reference image",
+      "alpha": 0.6,
+      "tags": [
+        "auto",
+        "hdtf",
+        "normalized_reference"
+      ]
+    },
+    {
+      "id": "eval_24_hdtf_000023_c5ef3c36_places365_unknown_0023_02b68eb9",
+      "source_video": "data/source_videos/eval/hdtf_000023_c5ef3c36.mp4",
+      "reference": "data/references/places365_unknown_0023_02b68eb9.jpg",
+      "prompt": "a visually coherent scene matching the reference image",
+      "alpha": 0.8,
+      "tags": [
+        "auto",
+        "hdtf",
+        "normalized_reference"
+      ]
+    },
+    {
+      "id": "eval_25_hdtf_000024_ac73a55a_places365_unknown_0024_b1d9f4d9",
+      "source_video": "data/source_videos/eval/hdtf_000024_ac73a55a.mp4",
+      "reference": "data/references/places365_unknown_0024_b1d9f4d9.jpg",
+      "prompt": "a visually coherent scene matching the reference image",
+      "alpha": 0.2,
+      "tags": [
+        "auto",
+        "hdtf",
+        "normalized_reference"
+      ]
+    },
+    {
+      "id": "eval_26_hdtf_000025_373be20e_places365_unknown_0025_9ebf7de3",
+      "source_video": "data/source_videos/eval/hdtf_000025_373be20e.mp4",
+      "reference": "data/references/places365_unknown_0025_9ebf7de3.jpg",
+      "prompt": "a visually coherent scene matching the reference image",
+      "alpha": 0.4,
+      "tags": [
+        "auto",
+        "hdtf",
+        "normalized_reference"
+      ]
+    },
+    {
+      "id": "eval_27_hdtf_000026_c9d9f7ad_places365_unknown_0026_180817e3",
+      "source_video": "data/source_videos/eval/hdtf_000026_c9d9f7ad.mp4",
+      "reference": "data/references/places365_unknown_0026_180817e3.jpg",
+      "prompt": "a visually coherent scene matching the reference image",
+      "alpha": 0.6,
+      "tags": [
+        "auto",
+        "hdtf",
+        "normalized_reference"
+      ]
+    },
+    {
+      "id": "eval_28_hdtf_000027_7e9ad722_places365_unknown_0027_10e6481a",
+      "source_video": "data/source_videos/eval/hdtf_000027_7e9ad722.mp4",
+      "reference": "data/references/places365_unknown_0027_10e6481a.jpg",
+      "prompt": "a visually coherent scene matching the reference image",
+      "alpha": 0.8,
+      "tags": [
+        "auto",
+        "hdtf",
+        "normalized_reference"
+      ]
+    },
+    {
+      "id": "eval_29_hdtf_000028_b3690cbc_places365_unknown_0028_5a0943a8",
+      "source_video": "data/source_videos/eval/hdtf_000028_b3690cbc.mp4",
+      "reference": "data/references/places365_unknown_0028_5a0943a8.jpg",
+      "prompt": "a visually coherent scene matching the reference image",
+      "alpha": 0.2,
+      "tags": [
+        "auto",
+        "hdtf",
+        "normalized_reference"
+      ]
     }
   ]
 }

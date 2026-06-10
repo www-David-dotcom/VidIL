@@ -28,6 +28,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--output", type=Path, required=True, help="Output .mp4 path.")
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--config", type=Path, default=None, help="Override config YAML.")
+    p.add_argument("--checkpoint", type=Path, default=None, help="Student adapter checkpoint.")
     return p
 
 
@@ -57,6 +58,7 @@ def main(argv: list[str] | None = None) -> None:
             output_path=args.output,
             seed=args.seed,
             config_path=args.config,
+            checkpoint_path=args.checkpoint,
         )
 
 

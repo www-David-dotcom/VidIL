@@ -1,13 +1,13 @@
 # `data/` — input data and intermediate artifacts
 
-Most subdirectories are gitignored. Only `references/` (curated scene/object images) and `eval_pairs.json` (frozen eval set) are committed.
+Most subdirectories are gitignored. `eval_pairs.json` is committed; `references/` holds generated or hand-curated reference images and is ignored except for `.gitkeep`.
 
 ## Layout
 
 ```
 data/
-├── references/                  COMMITTED.  50 curated reference images at 1024×1024.
 ├── eval_pairs.json              COMMITTED.  30 frozen (source_video, reference, prompt, α) pairs.
+├── references/                  gitignored. Generated/curated reference images at 1024×1024.
 ├── source_videos/               gitignored.  Pulled by scripts/download_data.sh.
 │   ├── train/                       CelebV-HQ + HDTF training pool.
 │   ├── eval/                        30 clips referenced by eval_pairs.json.
@@ -31,6 +31,7 @@ data/
   - `{key}.reference.jpg`  — RGB JPEG, 1024×1024.
   - `{key}.alpha.txt`      — one float in `[0, 1]`.
   - `{key}.target.mp4`     — H.264, 24 fps, 16 frames at 512×512 — the teacher's output.
+  - `{key}.flow.pt`        — `(T-1, 2, H, W)` RAFT forward optical flow from the source clip, channel 0 = dx and channel 1 = dy in pixels.
 - See `src.contracts.TripletSample` for the deserialized type.
 
 ### Eval pair — `eval_pairs.json`
@@ -42,8 +43,8 @@ Frozen at end of Week 1 by `scripts/make_eval_pairs.py`. Schema:
   "pairs": [
     {
       "id": "cxk_dalmatian",
-      "source_video": "data/source_videos/demo/cxk_basketball.mp4",
-      "reference": "data/references/dalmatian.jpg",
+      "source_video": "demo/cxk_basketball.mp4",
+      "reference": "demo/Dalmatian.png",
       "prompt": "a black-and-white dotted dog playing, running, jumping outdoors",
       "alpha": 0.5,
       "tags": ["canonical", "person_to_animal"]
@@ -58,6 +59,12 @@ After freeze, **never re-roll a broken pair** — replace it with a deterministi
 
 ```bash
 bash scripts/download_data.sh
+```
+
+On Windows PowerShell, run:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/download_data.ps1
 ```
 
 Pulls:

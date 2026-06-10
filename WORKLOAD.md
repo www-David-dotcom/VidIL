@@ -7,7 +7,7 @@
 | Input | Concrete value | Notes |
 |---|---|---|
 | `source.mp4` | 5 s clip of Cai Xukun playing basketball, 24 fps, 512×512 | Dribbling low, jumping for a shot at t≈2.8 s, landing at t≈4.2 s. The "鸡你太美" meme clip. Provides **motion and silhouette**, not appearance. |
-| `reference.jpg` | A black-and-white dotted Dalmatian | Same artistic family as `proposal/assets/cxk-dog.jpeg`. Provides **appearance and semantic domain**, not motion. |
+| `reference.jpg` | A black-and-white dotted Dalmatian | A dotted-fur reference domain. Provides **appearance and semantic domain**, not motion. |
 | Text prompt `P` | `"a black-and-white dotted dog playing, running, jumping outdoors"` | Optional; describes the semantic domain the output should inhabit. If it's not provided, the system should choose the most appropriate scenario itself on inference.|
 | Hiddenness α | `0.5` | Knob in [0, 1]: low = CXK is barely traceable in the dog's motion, high = CXK's pose dominates and the dog looks contorted. |
 
@@ -22,7 +22,7 @@
 | At normal viewing distance | A Dalmatian running, jumping, and playing in a coherent self-consistent way — looks like a normal short video of a happy dog |
 | Standing 3 m back, squinting, or downsampled to 64×64 | Cai Xukun playing basketball — dribbling, jumping for a shot, landing |
 
-This is the same dual-reading effect as `proposal/assets/cxk-dog.jpeg` (where dotted-fur clusters form CXK's face), now extended to **motion**: the dog's pose and trajectory across the video silently encode CXK's basketball moves, while at each instant the dog still looks like a dog doing dog things.
+This is the same dual-reading idea as a static dotted-fur hidden portrait, now extended to **motion**: the dog's pose and trajectory across the video silently encode CXK's basketball moves, while at each instant the dog still looks like a dog doing dog things.
 
 **Expected temporal behaviour**
 
@@ -156,7 +156,6 @@ uv sync                           # creates .venv/ and installs pyproject.toml d
 **Daily usage:**
 
 ```bash
-uv run pytest tests/ -q                          # run tests
 uv run python -m src.pipeline --teacher ...      # run the teacher
 uv run accelerate launch -m src.student.train    # launch student training
 uv add diffusers                                 # add a runtime dep

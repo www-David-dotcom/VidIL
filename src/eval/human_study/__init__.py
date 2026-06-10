@@ -1,7 +1,5 @@
-"""Human-study app — Person C.
+"""Human-study UI and response aggregation — Person C."""
 
-See WORKLOAD.md §3.3 step 6.
+from .app import main
 
-Streamlit app launched as:
-    streamlit run src/eval/human_study/app.py
-"""
+__all__ = ["main"]

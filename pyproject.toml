@@ -3,7 +3,6 @@
 # First-time setup:
 #     curl -LsSf https://astral.sh/uv/install.sh | sh        # install uv
 #     uv sync                                                 # install deps + create .venv
-#     uv run pytest tests/ -q                                 # smoke test
 #
 # Add a dependency:
 #     uv add diffusers
@@ -27,50 +26,45 @@ dependencies = [
     "torch>=2.3,<2.5",
     "torchvision>=0.18,<0.20",
     "diffusers>=0.30",
-    "transformers>=4.44",
+    "transformers>=4.44,<5",
     "accelerate>=0.33",
     "peft>=0.12",
     "safetensors",
     "einops",
     "omegaconf",
-    "huggingface_hub[cli]",
-
+    "huggingface_hub",
     # Vision tools
     "opencv-python",
     "mediapipe",
     "Pillow",
     "scikit-image",
     "kornia",
-
     # Video / IO
     "imageio[ffmpeg]",
     "av",
     "webdataset",
     "decord",
-
     # Eval encoders
     "ftfy",
     "regex",
     "open_clip_torch",
-
     # Configuration & UX
     "pyyaml",
     "tqdm",
     "rich",
     "typer",
-
     # Human-study UI
     "streamlit",
-
     # Notebooks
     "jupyter",
     "matplotlib",
     "seaborn",
+    "controlnet-aux>=0.0.10",
+    "pyarrow>=24.0.0",
 ]
 
 [dependency-groups]
 dev = [
-    "pytest",
     "pre-commit",
     "ruff",
 ]
@@ -86,13 +80,13 @@ package = false                       # workspace mode — don't try to build/in
 
 [tool.uv.sources]
 # When CUDA-specific torch wheels are needed, uncomment and pin:
-# torch = [{ index = "pytorch-cu121" }]
-# torchvision = [{ index = "pytorch-cu121" }]
+torch = [{ index = "pytorch-cu121" }]
+torchvision = [{ index = "pytorch-cu121" }]
 
-# [[tool.uv.index]]
-# name = "pytorch-cu121"
-# url = "https://download.pytorch.org/whl/cu121"
-# explicit = true
+[[tool.uv.index]]
+name = "pytorch-cu121"
+url = "https://download.pytorch.org/whl/cu121"
+explicit = true
 
 [tool.ruff]
 line-length = 100
@@ -103,7 +97,3 @@ select = ["E", "F", "I", "W", "UP", "B", "RUF"]
 ignore = [
     "E501",   # let formatter handle long lines
 ]
-
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-addopts = "-ra -q"

@@ -11,10 +11,10 @@ from .structure import edge_ssim, pose_mse, silhouette_iou
 from .temporal import warp_error
 
 __all__ = [
-    "pose_mse",
-    "silhouette_iou",
-    "edge_ssim",
     "clip_i_ref",
     "dinov2_ref",
+    "edge_ssim",
+    "pose_mse",
+    "silhouette_iou",
     "warp_error",
 ]

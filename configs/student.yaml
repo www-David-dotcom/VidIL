@@ -8,6 +8,7 @@ base_model:
 ip_adapter:
   weights: "h94/IP-Adapter"
   variant: "ip-adapter-plus_sd15.bin"
+  scale: 0.65
 
 adapter:
   # Hidden-Illusion Conditioner — see WORKLOAD.md §3.2 step 1.
@@ -32,6 +33,9 @@ train:
   warmup_steps: 1000
   checkpoint_every: 2000
   eval_every: 5000
+  checkpoint_dir: "outputs/student_ckpts"
+  weight_decay: 0.01
+  max_grad_norm: 1.0
   num_workers: 8
 
 loss:
@@ -40,7 +44,7 @@ loss:
   ref: 0.1
 
 data:
-  triplet_shards: "data/training_triplets/shard-{000000..000XXX}.tar"  # filled by data factory
+  triplet_shards: "data/training_triplets/shard-{000000..000047}.tar"  # 48 shards from scripts/launch_data_factory.sh
   eval_subset_size: 200
 
 generation:
@@ -50,3 +54,4 @@ generation:
   guidance_scale: 7.5
 
 device: "cuda"
+weights_dir: "weights"

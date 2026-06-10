@@ -26,7 +26,7 @@ dependencies = [
     "torch>=2.3,<2.5",
     "torchvision>=0.18,<0.20",
     "diffusers>=0.30",
-    "transformers>=4.44",
+    "transformers>=4.44,<5",
     "accelerate>=0.33",
     "peft>=0.12",
     "safetensors",

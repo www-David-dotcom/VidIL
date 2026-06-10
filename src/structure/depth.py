@@ -10,6 +10,7 @@ already have larger values, so normalization is a plain per-frame min-max to
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 
 import torch
@@ -30,8 +31,10 @@ def _normalize_depth_maps(raw: torch.Tensor) -> torch.Tensor:
     return out.clamp_(0.0, 1.0)
 
 
-def _run_dpt(frames: torch.Tensor, model: str, device: str) -> torch.Tensor:
+def _run_dpt(frames: torch.Tensor, model: str, device: str, log: Callable[[str], None] | None = None) -> torch.Tensor:
     """Lazily run DPT on ``(T,3,H,W)`` frames -> raw ``(T, H, W)`` depth."""
+    if log:
+        log("depth: importing/loading DPT processor/model")
     from transformers import AutoImageProcessor, DPTForDepthEstimation
 
     from ..contracts import WEIGHTS_ROOT
@@ -39,16 +42,24 @@ def _run_dpt(frames: torch.Tensor, model: str, device: str) -> torch.Tensor:
     dev = resolve_device(device)
     local = WEIGHTS_ROOT / "dpt-midas"
     source = str(local) if local.exists() else model
+    if log:
+        log(f"depth: DPT source={source}; device={dev}")
     processor = AutoImageProcessor.from_pretrained(source)
     net = DPTForDepthEstimation.from_pretrained(source).to(dev).eval()
 
     _, _, H, W = frames.shape
+    if log:
+        log(f"depth: preparing {frames.shape[0]} frame(s) for DPT")
     images = list(
         (frames.clamp(0.0, 1.0) * 255.0).round().to(torch.uint8).permute(0, 2, 3, 1).cpu().numpy()
     )
     inputs = processor(images=images, return_tensors="pt").to(dev)
+    if log:
+        log("depth: running DPT forward pass")
     with torch.no_grad():
         predicted = net(**inputs).predicted_depth  # (T, h, w)
+    if log:
+        log(f"depth: raw DPT output shape={tuple(predicted.shape)}; resizing to {(H, W)}")
     predicted = torch.nn.functional.interpolate(
         predicted.unsqueeze(1), size=(H, W), mode="bilinear", align_corners=False
     ).squeeze(1)
@@ -56,10 +67,15 @@ def _run_dpt(frames: torch.Tensor, model: str, device: str) -> torch.Tensor:
 
 
 def depth_from_frames(
-    frames: torch.Tensor, model: str = "intel/dpt-hybrid-midas", device: str = "cuda"
+    frames: torch.Tensor,
+    model: str = "intel/dpt-hybrid-midas",
+    device: str = "cuda",
+    log: Callable[[str], None] | None = None,
 ) -> torch.Tensor:
     """Monocular depth for ``(T,3,H,W)`` frames -> ``(T, H, W)`` float32 in [0, 1]."""
-    return _normalize_depth_maps(_run_dpt(frames, model, device))
+    if log:
+        log("depth: normalizing DPT depth maps")
+    return _normalize_depth_maps(_run_dpt(frames, model, device, log))
 
 
 def extract_depth(

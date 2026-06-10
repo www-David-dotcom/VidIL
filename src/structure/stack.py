@@ -13,6 +13,7 @@ extractor, so all five maps are perfectly aligned.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 
 import torch
@@ -34,6 +35,7 @@ def build_structure_stack(
     video_path: Path,
     resolution: int = 512,
     device: str = "cuda",
+    log: Callable[[str], None] | None = None,
 ) -> torch.Tensor:
     """Build the canonical structure tensor for a clip.
 
@@ -48,17 +50,48 @@ def build_structure_stack(
         ``(T, 5, H, W)`` float32 tensor in [0, 1]. Validated against Contract 1.
     """
     dev = str(resolve_device(device))
+    if log:
+        log(f"structure: resolved device={dev}; decoding video at {resolution}x{resolution}")
     frames = read_video_frames(video_path, resolution)  # (T, 3, H, W)
+    if log:
+        log(f"structure: decoded frames shape={tuple(frames.shape)} dtype={frames.dtype}")
 
-    channels = [
-        subject_mask_from_frames(frames, device=dev),
-        edges_from_frames(frames),
-        depth_from_frames(frames, device=dev),
-        low_freq_from_frames(frames),
-        landmark_heatmap_from_frames(frames, device=dev),
-    ]
-    stack = torch.stack(channels, dim=1).clamp(0.0, 1.0).to(torch.float32)
+    if log:
+        log("structure: channel 0 subject mask start (Grounding DINO + SAM2)")
+    subject_mask = subject_mask_from_frames(frames, device=dev, log=log)
+    if log:
+        log(f"structure: channel 0 subject mask done shape={tuple(subject_mask.shape)}")
+
+    if log:
+        log("structure: channel 1 edges start (Canny)")
+    edges = edges_from_frames(frames)
+    if log:
+        log(f"structure: channel 1 edges done shape={tuple(edges.shape)}")
+
+    if log:
+        log("structure: channel 2 depth start (DPT/MiDaS)")
+    depth = depth_from_frames(frames, device=dev, log=log)
+    if log:
+        log(f"structure: channel 2 depth done shape={tuple(depth.shape)}")
+
+    if log:
+        log("structure: channel 3 low-frequency luminance start")
+    low_freq = low_freq_from_frames(frames)
+    if log:
+        log(f"structure: channel 3 low-frequency luminance done shape={tuple(low_freq.shape)}")
+
+    if log:
+        log("structure: channel 4 face landmarks start (MediaPipe)")
+    landmarks = landmark_heatmap_from_frames(frames, device=dev, log=log)
+    if log:
+        log(f"structure: channel 4 face landmarks done shape={tuple(landmarks.shape)}")
+
+    stack = torch.stack([subject_mask, edges, depth, low_freq, landmarks], dim=1).clamp(0.0, 1.0).to(torch.float32)
+    if log:
+        log(f"structure: stacked tensor shape={tuple(stack.shape)}; validating contract")
     assert_structure_tensor(stack)
+    if log:
+        log("structure: contract validation done")
     return stack
 
 

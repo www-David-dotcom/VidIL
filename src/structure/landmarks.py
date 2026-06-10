@@ -12,6 +12,7 @@ MediaPipe is imported lazily; the rasterizer is pure and runs anywhere.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 
 import torch
@@ -38,14 +39,18 @@ def _rasterize_landmark_heatmap(
     return heat.clamp_(0.0, 1.0)
 
 
-def _load_landmarker(confidence_threshold: float):
+def _load_landmarker(confidence_threshold: float, log: Callable[[str], None] | None = None):
     """Lazily build a MediaPipe FaceLandmarker."""
+    if log:
+        log("landmarks: importing/loading MediaPipe FaceLandmarker")
     from mediapipe.tasks import python as mp_python
     from mediapipe.tasks.python import vision as mp_vision
 
     from ..contracts import WEIGHTS_ROOT
 
     model_path = WEIGHTS_ROOT / "face_landmarker_v2_with_blendshapes.task"
+    if log:
+        log(f"landmarks: MediaPipe model path={model_path}")
     if not model_path.exists():
         raise FileNotFoundError(
             f"MediaPipe model not found at {model_path}. Download "
@@ -75,15 +80,25 @@ def landmark_heatmap_from_frames(
     confidence_threshold: float = 0.7,
     sigma: float = 4.0,
     device: str = "cuda",
+    log: Callable[[str], None] | None = None,
 ) -> torch.Tensor:
     """Per-frame face-landmark heatmaps for ``(T,3,H,W)`` frames -> ``(T, H, W)``."""
     T, _, H, W = frames.shape
+    if log:
+        log(f"landmarks: preparing {T} frame(s) for MediaPipe")
     arr = (frames.clamp(0.0, 1.0) * 255.0).round().to(torch.uint8).permute(0, 2, 3, 1).cpu().numpy()
-    landmarker = _load_landmarker(confidence_threshold)
+    landmarker = _load_landmarker(confidence_threshold, log)
     out = torch.zeros(T, H, W, dtype=torch.float32)
+    detected = 0
     for t in range(T):
         points = _detect_landmark_points(landmarker, arr[t], H, W)
+        if points:
+            detected += 1
         out[t] = _rasterize_landmark_heatmap(points, H, W, sigma)
+        if log and (t == 0 or t == T - 1 or (t + 1) % 16 == 0):
+            log(f"landmarks: processed frame {t + 1}/{T}, detected_faces_so_far={detected}")
+    if log:
+        log(f"landmarks: completed {T} frame(s), face detections={detected}")
     return out
 
 

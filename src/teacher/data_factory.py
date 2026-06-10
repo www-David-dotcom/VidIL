@@ -17,11 +17,15 @@ from __future__ import annotations
 
 import argparse
 import io
+import os
+import time
+from collections.abc import Callable
 from itertools import product
 from pathlib import Path
 
 import torch
 import yaml
+from tqdm import tqdm
 
 from ..contracts import (
     REFERENCES_DIR,
@@ -96,6 +100,27 @@ def _torch_bytes(tensor: torch.Tensor) -> bytes:
     return buffer.getvalue()
 
 
+def _log_stage(shard_index: int, clip_id: str, stage: str, started_at: float | None = None) -> float:
+    now = time.time()
+    if started_at is None:
+        print(f"[shard {shard_index:06d}] {clip_id}: {stage}", flush=True)
+    else:
+        print(f"[shard {shard_index:06d}] {clip_id}: {stage} ({now - started_at:.1f}s)", flush=True)
+    return now
+
+
+def _cuda_summary() -> str:
+    visible = os.environ.get("CUDA_VISIBLE_DEVICES", "<unset>")
+    if not torch.cuda.is_available():
+        return f"pid={os.getpid()}; CUDA_VISIBLE_DEVICES={visible}; cuda_available=False; running on CPU"
+    current = torch.cuda.current_device()
+    return (
+        f"pid={os.getpid()}; CUDA_VISIBLE_DEVICES={visible}; cuda_available=True; "
+        f"current_device={current}; device_name={torch.cuda.get_device_name(current)!r}; "
+        f"device_count={torch.cuda.device_count()}"
+    )
+
+
 def _encode_sample(clip_id, structure, flow, reference_path, alpha, target_path) -> dict:
     """Encode one webdataset sample matching Contract 2."""
     return {
@@ -108,8 +133,12 @@ def _encode_sample(clip_id, structure, flow, reference_path, alpha, target_path)
     }
 
 
-def _dinov2_similarity(frames: torch.Tensor, reference: torch.Tensor) -> float:
+def _dinov2_similarity(
+    frames: torch.Tensor, reference: torch.Tensor, log: Callable[[str], None] | None = None
+) -> float:
     """Mean cosine similarity between DINOv2 embeddings of frames and reference."""
+    if log:
+        log("quality: importing/loading DINOv2 processor/model for reference similarity")
     import torch.nn.functional as F
     from transformers import AutoImageProcessor, AutoModel
 
@@ -122,19 +151,34 @@ def _dinov2_similarity(frames: torch.Tensor, reference: torch.Tensor) -> float:
             out = model(**inputs).last_hidden_state[:, 0]  # CLS token
         return F.normalize(out, dim=-1)
 
+    if log:
+        log(f"quality: embedding {frames.shape[0]} generated frame(s) and 1 reference image with DINOv2")
     ref_embed = embed(reference.unsqueeze(0))
     frame_embeds = embed(frames)
     return float((frame_embeds @ ref_embed.T).mean())
 
 
-def _quality_metrics(target_path: Path, structure: torch.Tensor, reference_path: Path):
+def _quality_metrics(
+    target_path: Path,
+    structure: torch.Tensor,
+    reference_path: Path,
+    log: Callable[[str], None] | None = None,
+):
     """(DINOv2 reference similarity, silhouette IoU vs source) for a teacher output."""
     from ..io_util import read_image, read_video_frames
     from ..structure.silhouette import subject_mask_from_frames
 
+    if log:
+        log(f"quality: reading generated target video {target_path}")
     frames = read_video_frames(target_path)
-    dino_similarity = _dinov2_similarity(frames, read_image(reference_path))
-    output_mask = subject_mask_from_frames(frames)
+    if log:
+        log(f"quality: target frames shape={tuple(frames.shape)}")
+    dino_similarity = _dinov2_similarity(frames, read_image(reference_path), log)
+    if log:
+        log("quality: extracting subject mask from generated target for silhouette IoU")
+    output_mask = subject_mask_from_frames(frames, log=log)
+    if log:
+        log("quality: computing silhouette IoU against source structure channel 0")
     return dino_similarity, _mask_iou(output_mask, structure[:, 0])
 
 
@@ -151,9 +195,25 @@ def run_shard(
     resolution = int(cfg.get("generation", {}).get("resolution", 512))
     flow_model = str(cfg.get("temporal", {}).get("flow_model", "raft_large"))
     device = str(cfg.get("device", "cuda"))
+    print(f"[data_factory] starting shard_index={shard_index}, total_shards={total_shards}", flush=True)
+    print(f"[data_factory] config={config_path}; resolution={resolution}; flow_model={flow_model}; requested_device={device}", flush=True)
+    print(f"[data_factory] {_cuda_summary()}", flush=True)
+    if device.startswith("cuda") and not torch.cuda.is_available():
+        raise RuntimeError(
+            "configs/teacher.yaml requests CUDA, but torch.cuda.is_available() is false. "
+            "This run would silently fall back to CPU in lower-level helpers and be extremely slow. "
+            "Run on a GPU node/session or change the config device intentionally."
+        )
 
-    jobs = list(product(_enumerate_source_clips(), _enumerate_references(), DEFAULT_ALPHAS))
+    source_clips = _enumerate_source_clips()
+    references = _enumerate_references()
+    jobs = list(product(source_clips, references, DEFAULT_ALPHAS))
     my_jobs = shard_jobs(jobs, shard_index, total_shards)
+    print(
+        f"[data_factory] sources={len(source_clips)}, references={len(references)}, "
+        f"alphas={len(DEFAULT_ALPHAS)}, total_jobs={len(jobs)}, shard_jobs={len(my_jobs)}",
+        flush=True,
+    )
 
     output_dir = Path(output_dir)
     staging = output_dir / "_staging"
@@ -161,26 +221,77 @@ def run_shard(
     shard_path = triplet_shard_path(shard_index, root=output_dir)
 
     with wds.TarWriter(str(shard_path)) as writer:
-        for clip, reference, alpha in my_jobs:
+        progress = tqdm(my_jobs, desc=f"data_factory shard {shard_index:06d}", unit="sample")
+        kept = 0
+        failed = 0
+        for clip, reference, alpha in progress:
             # No dots in the key: webdataset splits key/extension at the first dot.
             clip_id = f"{Path(clip).stem}__{Path(reference).stem}__a{round(alpha * 100):03d}"
-            structure = build_structure_stack(clip, resolution=resolution, device=device)
-            source_frames = _first_n_frames(read_video_frames(clip, resolution=resolution), TRIPLET_FRAMES)
-            structure = _first_n_frames(structure, TRIPLET_FRAMES)
-            flow = estimate_flow(source_frames, model=flow_model, device=device)
-            assert_flow_tensor(flow, n_frames=structure.shape[0])
             target_path = staging / f"{clip_id}.mp4"
             full_target_path = staging / f"{clip_id}.full.mp4"
-            run_teacher(clip, reference, _default_prompt(reference), alpha, full_target_path,
-                        config_path=config_path)
-            teacher_frames = _first_n_frames(read_video_frames(full_target_path, resolution=resolution), TRIPLET_FRAMES)
-            write_video_frames(teacher_frames, target_path, fps=int(cfg.get("generation", {}).get("fps", 24)))
-            dino_similarity, iou = _quality_metrics(target_path, structure, reference)
-            if passes_quality_gates(dino_similarity, iou):
-                writer.write(_encode_sample(clip_id, structure, flow, reference, alpha, target_path))
-            target_path.unlink(missing_ok=True)
-            full_target_path.unlink(missing_ok=True)
-            full_target_path.with_suffix(".json").unlink(missing_ok=True)
+            try:
+                def sample_log(message: str, *, sample_clip_id: str = clip_id) -> None:
+                    _log_stage(shard_index, sample_clip_id, message)
+
+                sample_start = _log_stage(shard_index, clip_id, "start")
+                _log_stage(shard_index, clip_id, f"source={clip}; reference={reference}; alpha={alpha}")
+                stage_start = _log_stage(shard_index, clip_id, "building structure stack")
+                structure = build_structure_stack(clip, resolution=resolution, device=device, log=sample_log)
+                stage_start = _log_stage(shard_index, clip_id, "structure stack done", stage_start)
+
+                stage_start = _log_stage(shard_index, clip_id, "reading source frames")
+                source_frames = _first_n_frames(read_video_frames(clip, resolution=resolution), TRIPLET_FRAMES)
+                structure = _first_n_frames(structure, TRIPLET_FRAMES)
+                stage_start = _log_stage(shard_index, clip_id, "source frames done", stage_start)
+
+                stage_start = _log_stage(shard_index, clip_id, f"estimating flow ({flow_model})")
+                flow = estimate_flow(source_frames, model=flow_model, device=device)
+                assert_flow_tensor(flow, n_frames=structure.shape[0])
+                stage_start = _log_stage(shard_index, clip_id, "flow done", stage_start)
+
+                stage_start = _log_stage(shard_index, clip_id, "running teacher")
+                run_teacher(
+                    clip,
+                    reference,
+                    _default_prompt(reference),
+                    alpha,
+                    full_target_path,
+                    config_path=config_path,
+                )
+                stage_start = _log_stage(shard_index, clip_id, "teacher done", stage_start)
+
+                stage_start = _log_stage(shard_index, clip_id, "trimming/writing target")
+                teacher_frames = _first_n_frames(
+                    read_video_frames(full_target_path, resolution=resolution), TRIPLET_FRAMES
+                )
+                write_video_frames(teacher_frames, target_path, fps=int(cfg.get("generation", {}).get("fps", 24)))
+                stage_start = _log_stage(shard_index, clip_id, "target written", stage_start)
+
+                stage_start = _log_stage(shard_index, clip_id, "computing quality metrics")
+                dino_similarity, iou = _quality_metrics(target_path, structure, reference, log=sample_log)
+                _log_stage(
+                    shard_index,
+                    clip_id,
+                    f"quality metrics done: dinov2={dino_similarity:.3f}, iou={iou:.3f}",
+                    stage_start,
+                )
+
+                if passes_quality_gates(dino_similarity, iou):
+                    stage_start = _log_stage(shard_index, clip_id, "writing shard sample")
+                    writer.write(_encode_sample(clip_id, structure, flow, reference, alpha, target_path))
+                    kept += 1
+                    _log_stage(shard_index, clip_id, "sample kept", stage_start)
+                else:
+                    _log_stage(shard_index, clip_id, "sample rejected by quality gates")
+                _log_stage(shard_index, clip_id, "sample complete", sample_start)
+            except Exception:
+                failed += 1
+                raise
+            finally:
+                target_path.unlink(missing_ok=True)
+                full_target_path.unlink(missing_ok=True)
+                full_target_path.with_suffix(".json").unlink(missing_ok=True)
+                progress.set_postfix(kept=kept, failed=failed)
     return shard_path
 
 

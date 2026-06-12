@@ -13,11 +13,11 @@ methods:
 ablations:
   alpha: [0.2, 0.4, 0.6, 0.8]
   structure_subset:
-    - ["face_landmark_heatmap"]
+    - ["landmark_heatmap"]
     - ["subject_mask"]
     - ["edges"]
     - ["depth"]
-    - ["subject_mask", "edges", "depth", "low_freq_luminance", "face_landmark_heatmap"]
+    - ["subject_mask", "edges", "depth", "low_freq_luminance", "landmark_heatmap"]
   temporal:
     - independent
     - fixed_seed

@@ -54,15 +54,16 @@ EVAL_PAIRS_FILE = DATA_ROOT / "eval_pairs.json"
 # Consumers: src.teacher.pipeline, src.student.{train,inference}
 #
 # A (T, 5, H, W) float32 tensor in [0, 1]. Channel order is FIXED.
-# Channel 4 (face landmarks) is all-zeros if no face is detected at
-# confidence >= 0.7 — see WORKLOAD.md §3.1 step 2.
+# Channel 4 (landmark heatmap) is an OPTIONAL, face-conditional cue: it is
+# all-zeros unless a face is detected at confidence >= 0.7, so the schema is
+# well defined on non-face clips (animals, scenes) — see WORKLOAD.md §3.1 step 2.
 
 STRUCTURE_CHANNELS: tuple[str, ...] = (
-    "subject_mask",          # ch 0 — SAM 2 union of foreground subjects
-    "edges",                 # ch 1 — Canny + HED combined
-    "depth",                 # ch 2 — DPT depth, normalized to [0, 1]
-    "low_freq_luminance",    # ch 3 — Gaussian-blurred grayscale
-    "face_landmark_heatmap", # ch 4 — MediaPipe rasterized; ZEROS if no face
+    "subject_mask",        # ch 0 — SAM 2 union of foreground subjects (any subject)
+    "edges",               # ch 1 — Canny + HED combined
+    "depth",               # ch 2 — DPT depth, normalized to [0, 1]
+    "low_freq_luminance",  # ch 3 — Gaussian-blurred grayscale
+    "landmark_heatmap",    # ch 4 — optional MediaPipe face landmarks; ZEROS if no face
 )
 N_STRUCTURE_CHANNELS = len(STRUCTURE_CHANNELS)
 

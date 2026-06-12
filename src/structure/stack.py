@@ -44,7 +44,7 @@ def build_structure_stack(
         ch 1 = edges                 (edges.edges_from_frames)
         ch 2 = depth                 (depth.depth_from_frames)
         ch 3 = low_freq_luminance    (edges.low_freq_from_frames)
-        ch 4 = face_landmark_heatmap (landmarks.landmark_heatmap_from_frames)
+        ch 4 = landmark_heatmap      (landmarks.landmark_heatmap_from_frames; optional, face-conditional)
 
     Returns:
         ``(T, 5, H, W)`` float32 tensor in [0, 1]. Validated against Contract 1.

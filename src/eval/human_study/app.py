@@ -84,8 +84,8 @@ def run_streamlit_app(
 ) -> None:
     import streamlit as st
 
-    st.set_page_config(page_title="Temporal Hidden-Portrait Human Study", layout="wide")
-    st.title("Temporal Hidden-Portrait Human Study")
+    st.set_page_config(page_title="Temporal Hidden-Subject Human Study", layout="wide")
+    st.title("Temporal Hidden-Subject Human Study")
     participant_id = st.text_input("Participant ID")
     pairs = load_eval_pairs(eval_pairs_path)
     if not pairs:

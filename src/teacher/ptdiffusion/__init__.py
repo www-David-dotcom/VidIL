@@ -1,12 +1,14 @@
 """PTDiffusion-style keyframe generator used by the teacher pipeline.
 
-The upstream PTDiffusion repository is not distributed through PyPI. This package
-provides the stateful production interface required by the rest of the project:
-``PTDiffusionGenerator.generate(reference, prompt, structure, alpha)``. The
-implementation uses the same controllable ingredients expected by the proposal —
-SD 1.5, softedge/depth ControlNet, IP-Adapter reference conditioning, and the
-alpha-controlled transfer schedule — so the data factory can run on the A100
-cluster without a separate test-only path.
+This is NOT a reimplementation of PTDiffusion's phase-transfer algorithm (the
+upstream repository is not distributed through PyPI). It is a shim that provides
+the stateful production interface the rest of the project expects —
+``PTDiffusionGenerator.generate(reference, prompt, structure, alpha)`` — built
+from off-the-shelf controllable ingredients: SD 1.5, softedge/depth ControlNet,
+IP-Adapter reference conditioning, and (the primary hidden-structure mechanism)
+the QR-Monster ControlNet applied to the low-frequency luminance channel. The
+``alpha`` knob maps to ControlNet/IP-Adapter scales and step schedules, not to
+diffusion-feature phase transfer. PTDiffusion is cited as conceptual inspiration.
 """
 
 from __future__ import annotations

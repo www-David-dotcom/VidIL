@@ -3,12 +3,15 @@
 Owned by: Person B.
 See WORKLOAD.md §3.2 step 1.
 
-Architecture (~120M trainable params, UNet + motion adapter frozen):
+Architecture (UNet + motion adapter frozen; only this adapter trains):
     - Encoder: 3 conv blocks + 1 transformer block, maps
         5-channel S(x_t) -> per-timestep residuals injected into the
         SD 1.5 UNet's encoder blocks (ControlNet-style addition).
     - Reference path: frozen h94/IP-Adapter cross-attention.
     - Hiddenness α: FiLM modulation (single MLP α -> (γ, β) per block).
+
+The default config trains ~8.6M parameters; the encoder can be widened toward
+the originally-planned ~120M capacity via config once training data is ample.
 """
 
 from __future__ import annotations

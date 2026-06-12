@@ -1,4 +1,4 @@
-"""Temporal Hidden-Portrait Illusion — source root.
+"""Temporal Hidden-Subject Illusion — source root.
 
 Read src/contracts.py first; it defines the three handoff types every module
 agrees on.

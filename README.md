@@ -1,6 +1,6 @@
-# Temporal Hidden-Portrait Illusion
+# Temporal Hidden-Subject Illusion
 
-A 3-week multimodal-learning project that generates videos with **dual visual readings**: each output video looks like one thing up close (e.g. a Dalmatian playing) and another thing from far away or when blurred (e.g. Cai Xukun playing basketball).
+A 3-week multimodal-learning project that generates videos with **dual visual readings**: each output video looks like one thing up close (e.g. a Dalmatian playing) and another thing from far away or when blurred (e.g. Cai Xukun playing basketball). The hidden source subject is general — a person in motion, an animal, or a whole scene — not restricted to faces.
 
 See [WORKLOAD.md](WORKLOAD.md) for the implementation plan and team workload split.
 
@@ -51,7 +51,7 @@ uv sync
 # 3. Pull pretrained weights (~25 GB to ./weights)
 bash scripts/download_weights.sh
 
-# 4. Pull datasets (CelebV-HQ + HDTF subsets + Places365)
+# 4. Pull datasets (general subject videos + scene references — see WORKLOAD.md §2)
 bash scripts/download_data.sh
 #    Windows PowerShell alternative:
 #    powershell -ExecutionPolicy Bypass -File scripts/download_data.ps1

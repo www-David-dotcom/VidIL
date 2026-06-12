@@ -22,7 +22,7 @@
 | At normal viewing distance | A Dalmatian running, jumping, and playing in a coherent self-consistent way — looks like a normal short video of a happy dog |
 | Standing 3 m back, squinting, or downsampled to 64×64 | Cai Xukun playing basketball — dribbling, jumping for a shot, landing |
 
-This is the same dual-reading idea as a static dotted-fur hidden portrait, now extended to **motion**: the dog's pose and trajectory across the video silently encode CXK's basketball moves, while at each instant the dog still looks like a dog doing dog things.
+This is the same dual-reading idea as a static dotted-fur hidden-image illusion, now extended to **motion**: the dog's pose and trajectory across the video silently encode CXK's basketball moves, while at each instant the dog still looks like a dog doing dog things.
 
 **Expected temporal behaviour**
 
@@ -175,19 +175,28 @@ uv lock --upgrade                                # bump everything to latest com
 
 ## 2. Dataset
 
+Source videos are deliberately general — the hidden subject can be a person in
+motion, an animal, an object, or a multi-subject scene (§0). Faces are one
+subset, not the focus.
 
-| Use | HF path | Notes |
+**Source videos (training + eval pool)** — normalized to 512×512, 24 fps, 5–10 s clips.
+
+| Family | Source | Notes |
 |---|---|---|
-| Face/profile videos | [`SwayStar123/CelebV-HQ`](https://huggingface.co/datasets/SwayStar123/CelebV-HQ) | 35K clips at 512×512, webdataset; sample ~5K for training data factory, 50 held-out for eval |
-| Higher-res talking-head | [`vinthony/HDTF`](https://huggingface.co/datasets/vinthony/HDTF) | Use 300 clips at 720p — these become the **eval set** |
-| Self-recorded videos | team-owned | 6 clips total (2/person), used for the demo reel and human study |
-| Scene references | [`ljnlonoljpiljm/places365-256px`](https://huggingface.co/datasets/ljnlonoljpiljm/places365-256px) | Filter `town`, `forest_*`, `street`, `field_*`, `mountain_*` categories — ~80K source pool |
+| Human action / sports / dance | UCF101, Kinetics-700 (subset), AIST++ | whole-body motion; closest to the canonical CXK basketball case; strong silhouette/pose signal |
+| Animal / object / scene video | DAVIS, YouTube-VOS | clean subject masks for animals, objects, and scenes — matches the §0 generalization table |
+
+**Reference images**
+
+| Use | Source | Notes |
+|---|---|---|
+| Scene references | [`ljnlonoljpiljm/places365-256px`](https://huggingface.co/datasets/ljnlonoljpiljm/places365-256px) | Filter `town`, `forest_*`, `street`, `field_*`, `mountain_*` categories — scene source pool |
 | High-aesthetic refs | [`laion/aesthetics_v2_4.75`](https://huggingface.co/datasets/laion/aesthetics_v2_4.75) | Hand-pick ~30 |
 | Arcimboldo / dotted-dog refs | Generated with FLUX.1-dev | ~30 candidates, hand-pick 10 |
 
 **Total final reference set: 50 hand-curated images at 1024×1024**, committed in the repo.
 
-**Final eval set: 30 (source video × reference image) pairs**.
+**Final eval set: 30 (source video × reference image) pairs**, spanning the general source families (frozen by `scripts/make_eval_pairs.py`).
 
 ---
 
@@ -208,7 +217,7 @@ ControlNet (teacher) ──► monster-labs/control_v1p_sd15_qrcode_monster
                         Custom student adapter trained from scratch (Person B)
 
 IP-Adapter ────────────► h94/IP-Adapter           (ip-adapter-plus_sd15.bin)
-                        h94/IP-Adapter-FaceID    (ip-adapter-faceid-plusv2_sd15.bin)
+                        h94/IP-Adapter-FaceID    (optional — face subset only; main path uses plain IP-Adapter)
 
 Structure tools ──────► MediaPipe Face Landmarker (face_landmarker_v2_with_blendshapes.task)
                         facebook/sam2-hiera-base-plus (video segmentation)
@@ -266,7 +275,7 @@ project-root/
 │   │   └── configs/                   model + training config files
 │   ├── eval/                          (Person C)
 │   │   ├── metrics/
-│   │   │   ├── structure.py           landmark MSE, silhouette IoU, edge SSIM
+│   │   │   ├── structure.py           pose/landmark MSE, silhouette IoU, edge SSIM
 │   │   │   ├── reference.py           CLIP-I, DINOv2 sim
 │   │   │   └── temporal.py            warping error E_warp, CLIP-T-Sim
 │   │   ├── baselines/
@@ -298,7 +307,7 @@ project-root/
 
 | Contract | Producer | Consumer | Format |
 |---|---|---|---|
-| **`S(x_t)` structure stack** | Person A | Person B | `(T, 5, H, W)` torch tensor — [landmark heatmap, silhouette mask, Canny edges, depth, low-freq blur], all normalized to [0, 1]. Saved as `.pt` per clip in `data/structures/{clip_id}.pt`. |
+| **`S(x_t)` structure stack** | Person A | Person B | `(T, 5, H, W)` torch tensor — [subject mask, Canny+HED edges, depth, low-freq luminance, optional landmark heatmap], all normalized to [0, 1]. Channel order is fixed by `src/contracts.py`. Saved as `.pt` per clip in `data/structures/{clip_id}.pt`. |
 | **`(S, R, α, ŷ^teacher)` training triplet** | Person A | Person B | webdataset shard `data/training_triplets/shard-{i:06d}.tar`. Per sample: `structure.pt`, `reference.jpg`, `alpha.txt`, `target_video.mp4` (24 fps, 16 frames at 512 px). Schema documented in `data/README.md`. |
 | **`ŷ` output video** | Person A & B | Person C | `outputs/{teacher,student,baselines/<name>}/{eval_pair_id}.mp4` plus a sidecar `{eval_pair_id}.json` with the α used. |
 
@@ -306,17 +315,17 @@ project-root/
 
 ### 3.1 Person A — Teacher pipeline + Data factory
 
-**Total scope.** Owns everything that turns raw face videos and reference images into either (a) a high-quality teacher video output, or (b) a (S, R, α, ŷ_teacher) training triplet for Person B. This subtree is the project's safety net: even if the student never trains, Person A's outputs alone are a complete course-project result.
+**Total scope.** Owns everything that turns raw source videos and reference images into either (a) a high-quality teacher video output, or (b) a (S, R, α, ŷ_teacher) training triplet for Person B. This subtree is the project's safety net: even if the student never trains, Person A's outputs alone are a complete course-project result.
 
 **What Person A builds, owns, and ships:**
 
-1. **Source video ingestion.** Pull CelebV-HQ + HDTF (the bulk of training data — face/upper-body clips are abundant and the silhouette task transfers cleanly) **plus** a broader content mix for the eval set: a few hundred clips from Pexels / Pixabay / team-recorded covering single-person whole-body action (basketball, dancing, walking), person-plus-animal scenes, animal-only scenes, and scenes with distinctive backgrounds (a fountain, a passing car, a recognisable skyline). Normalize all to 512×512 at 24 fps, 5–10 second clips, deduplicate. Produce `data/source_videos/<split>/<clip_id>.mp4`. The canonical demo clip — CXK playing basketball — lives here as `data/source_videos/demo/cxk_basketball.mp4`.
+1. **Source video ingestion.** Pull the general source families from §2 (human action/sports/dance — UCF101, Kinetics-700 subset, AIST++; animal/object/scene — DAVIS, YouTube-VOS; curated multi-subject stock — Pexels / Pixabay / team-recorded covering single-person whole-body action, person-plus-animal, animal-only, and distinctive-background scenes) **plus** an optional talking-head subset (CelebV-HQ / HDTF) where the landmark channel helps. Normalize all to 512×512 at 24 fps, 5–10 second clips, deduplicate. Produce `data/source_videos/<split>/<clip_id>.mp4`. The canonical demo clip — CXK playing basketball — lives here as `data/source_videos/demo/cxk_basketball.mp4`.
 2. **Structure extraction stack** (`src/structure/`). General-purpose — not face-specific. All five maps for every frame:
    - **Subject masks**: SAM 2 video predictor, seeded by Grounding DINO open-vocabulary detection on frame 0 with prompts `"person . animal . prominent object"`. Produces one or more temporally-tracked masks for any salient subject (a person, a dog, both). Channel is the union of subject masks.
    - **Canny + HED edges**: captures background structure too (buildings, trees, skylines), not just subject outlines.
    - **DPT depth**: general scene geometry, subject-agnostic.
    - **Gaussian-blurred grayscale low-frequency luminance**: preserves coarse global composition; this is the channel most directly responsible for the "squint and see the source" effect.
-   - **Face landmark heatmap (face-conditional)**: MediaPipe Face Landmarker → 478 landmarks → rasterized heatmap, **only when a face is detected with confidence ≥ 0.7**; otherwise this channel is zeroed. This gives extra fidelity for face-containing clips (HDTF, talking-head) without breaking on non-face clips (dog running, CXK whole-body action).
+   - **Landmark heatmap (optional, face-conditional)**: MediaPipe Face Landmarker → 478 landmarks → rasterized heatmap, **only when a face is detected with confidence ≥ 0.7**; otherwise this channel is zeroed. This gives extra fidelity for face-containing clips (HDTF, talking-head) without breaking on non-face clips (dog running, CXK whole-body action).
    - Concatenate into 5-channel `S(x_t)` tensor. **This tensor is the structure contract** with Person B; the schema is fixed regardless of which source content is in the clip.
 3. **Optical flow** (`src/flow/raft.py`, `src/flow/warp.py`). RAFT `raft_large` from `torchvision`; softmax-splat forward warp. Used by both the teacher pipeline (intermediate-frame propagation) and Person C (temporal metric). Person A is the canonical owner of this module.
 4. **PTDiffusion integration** (`src/teacher/ptdiffusion/`). Vendor the upstream `XiangGao1102/PTDiffusion` code, refactor `inference.py` into a stateful class that exposes `generate(reference_image, prompt, structure_map, alpha) → image`. Add support for batched reference images. Critical: expose `direct_transfer_steps`, `decayed_transfer_steps`, `async_ahead_steps`, and `exponent` as the α-knob axes.
@@ -327,11 +336,11 @@ project-root/
    - Run SD 1.5 img2img at strength 0.15–0.30 with the same ControlNet (softedge + depth) and IP-Adapter on warped intermediates as a refinement pass
    - Optional: temporal smoothing in latent space (running average over a 3-frame window)
 6. **Data factory** (`src/teacher/data_factory.py`, `scripts/launch_data_factory.sh`). Distributed teacher run that produces the training corpus:
-   - Cartesian product of 5,000 CelebV-HQ clips × 12 reference images × 4 α values = ~240K candidate triplets; subsample/filter to ~60K final triplets that pass quality gates (DINOv2 sim > τ_ref AND silhouette IoU > τ_struct)
+   - Cartesian product of 5,000 source clips × 12 reference images × 4 α values = ~240K candidate triplets; subsample/filter to ~60K final triplets that pass quality gates (DINOv2 sim > τ_ref AND silhouette IoU > τ_struct)
    - SLURM array job across all 48 GPUs; each GPU produces ~1,500 triplets, total run ~24 h wall time
    - Output webdataset shards consumed directly by Person B's training loop
    - Each shard is self-contained, so Person B can start training as soon as the first shard lands
-7. **Quality control + dataset card.** Run automated DINOv2 reference-similarity + landmark-MSE pass; reject the bottom 20%. Write `data/training_triplets/README.md` with schema, license info, and known failure modes.
+7. **Quality control + dataset card.** Run automated DINOv2 reference-similarity + structure-fidelity pass; reject the bottom 20%. Write `data/training_triplets/README.md` with schema, license info, and known failure modes.
 8. **Teacher inference for the 30 eval pairs.** Run the teacher on every (source video, reference) pair in `data/eval_pairs.json`, emit `outputs/teacher/{eval_pair_id}.mp4`. This is the teacher's contribution to Person C's metric tables.
 
 **Person A's deliverables:**
@@ -413,7 +422,7 @@ project-root/
    - flicker-vs-reference scatter plot
 6. **Human study** (`src/eval/human_study/`). Streamlit app deployed locally:
    - 20 participants × 30 clips each (8 student, 8 teacher, 8 baseline mix, 6 self-recorded for sanity)
-   - Per clip, two 5-point Likert questions: (a) "Does this look like a `<domain>`?" (b) "Can you see a face hidden in it?"
+   - Per clip, two 5-point Likert questions: (a) "Does this look like a `<domain>`?" (b) "Can you see the hidden subject in it?"
    - Save responses as CSV; compute Spearman correlation between α and recognizability, plus per-method preference rates
    - Recruit from the multimodal class; offer chocolate
 7. **Final results section.** Person C drafts the results+ablations sections of the report, including all tables, all plots, and all human-study figures.

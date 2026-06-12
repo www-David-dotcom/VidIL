@@ -1,6 +1,6 @@
 # Cluster Experiment Workflow
 
-This runbook describes the full production workflow for the Temporal Hidden-Portrait Illusion project after merging Person A, Person B, and Person C work. It assumes a GPU cluster or shared compute environment with A100 GPUs, shared storage, internet/Hugging Face access, and enough disk for raw data, generated triplets, checkpoints, videos, and metrics.
+This runbook describes the full production workflow for the Temporal Hidden-Subject Illusion project after merging Person A, Person B, and Person C work. It assumes a GPU cluster or shared compute environment with A100 GPUs, shared storage, internet/Hugging Face access, and enough disk for raw data, generated triplets, checkpoints, videos, and metrics.
 
 ## 0. What the final pipeline produces
 
@@ -91,9 +91,15 @@ ln -sfn "$DATA_DIR/raw" data/raw
 The download step leaves raw archives and parquet files under:
 
 ```text
+# general source families (best-effort; set WITH_GENERAL_SOURCES=0 to skip)
+data/raw/davis/**                        # frame folders — animal/object/scene
+data/raw/ucf101/**                       # UCF101 subset — human action
+data/raw/{kinetics,aist,ytvos,pexels,pixabay}/   # manual/API — see download_data.sh NOTEs
+# optional face subset
 data/raw/celebv-hq/videos.tar
 data/raw/hdtf/videos.zip
 data/raw/hdtf/metadata.csv
+# reference images
 data/raw/places365-256/**/*.parquet
 data/raw/laion-aes-475/**/*.parquet
 ```
@@ -104,7 +110,7 @@ The data factory enumerates `data/source_videos/**/*.mp4` and `data/references/*
 uv run python -m scripts.normalize_data --data-root data
 ```
 
-The normalizer processes all raw videos and embedded parquet references by default and shows progress bars for each dataset. For smaller test runs, optionally cap outputs with `--max-train-videos N`, `--max-eval-videos N`, and/or `--max-reference-pictures N`; omitting them means no limit.
+The normalizer processes all raw videos and embedded parquet references by default and shows progress bars for each dataset. The general source families (UCF101/Kinetics/AIST++/Pexels/Pixabay as video trees, DAVIS/YouTube-VOS as frame folders) are ingested automatically into the train/eval splits per `GENERAL_VIDEO_SOURCES`; absent raw dirs are skipped with a warning. For smaller test runs, optionally cap outputs with `--max-train-videos N`, `--max-eval-videos N`, and/or `--max-reference-pictures N`; omitting them means no limit.
 
 The normalizer writes:
 
@@ -130,7 +136,7 @@ Keep generated or bulk-normalized videos under `data/source_videos/`; keep only 
 
 ## 5. Freeze the eval pairs
 
-`data/eval_pairs.json` must contain the final 30 eval pairs before running evaluation. Freeze eval pairs only after normalization has produced stable `data/source_videos/eval/` and `data/references/` contents. If Person C has not filled it yet, edit or implement `scripts/make_eval_pairs.py` deterministically, then run:
+`data/eval_pairs.json` is a general (v2) eval set that spans the source families. The committed file is an **unfrozen v2** containing only the canonical demo pair; the previous face-heavy v1 (29 HDTF→places365 pairs) was retired in the hidden-subject refactor. Freeze the full 30-pair set only after normalization has produced stable `data/source_videos/eval/` and `data/references/` contents — `make_eval_pairs.py` selects pairs round-robin across families (human_action / animal_object_scene / curated_stock / optional face_subset):
 
 ```bash
 uv run python -m scripts.make_eval_pairs --freeze --output data/eval_pairs.json

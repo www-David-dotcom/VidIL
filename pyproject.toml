@@ -12,14 +12,14 @@
 #     uv run python -m src.pipeline --teacher ...
 
 [project]
-name = "hidden-portrait"
+name = "hidden-subject"
 version = "0.1.0"
-description = "Temporal Hidden-Portrait Illusion — video-conditioned hidden-image illusion generator."
+description = "Temporal Hidden-Subject Illusion — video-conditioned hidden-image illusion generator."
 requires-python = ">=3.10,<3.13"
 readme = "README.md"
 license = { text = "MIT" }
 authors = [
-    { name = "Hidden-Portrait Team" },
+    { name = "Hidden-Subject Team" },
 ]
 dependencies = [
     # Core diffusion stack

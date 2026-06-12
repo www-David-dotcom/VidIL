@@ -6,11 +6,11 @@ Most subdirectories are gitignored. `eval_pairs.json` is committed; `references/
 
 ```
 data/
-├── eval_pairs.json              COMMITTED.  30 frozen (source_video, reference, prompt, α) pairs.
+├── eval_pairs.json              COMMITTED.  General (source_video, reference, prompt, α) pairs; v2 frozen on the cluster.
 ├── references/                  gitignored. Generated/curated reference images at 1024×1024.
 ├── source_videos/               gitignored.  Pulled by scripts/download_data.sh.
-│   ├── train/                       CelebV-HQ + HDTF training pool.
-│   ├── eval/                        30 clips referenced by eval_pairs.json.
+│   ├── train/                       general families (action/dance, scene) + optional face subset.
+│   ├── eval/                        clips referenced by eval_pairs.json (general families).
 │   └── demo/                        Self-recorded + canonical (cxk_basketball.mp4).
 ├── structures/                  gitignored.  S(x_t) tensors, one per clip.
 │   └── {clip_id}.pt                 (T, 5, H, W) tensors — schema in src/contracts.py.
@@ -23,7 +23,7 @@ data/
 ### Structure tensor — `structures/{clip_id}.pt`
 - Shape `(T, 5, H, W)`, dtype `float32`, range `[0, 1]`.
 - Channel order is fixed; see `src.contracts.STRUCTURE_CHANNELS`.
-- Channel 4 (face landmarks) is **zeros** when no face is detected.
+- Channel 4 (`landmark_heatmap`) is an optional, face-conditional cue: **zeros** when no face is detected.
 
 ### Training triplet shard — `training_triplets/shard-{i:06d}.tar`
 - Webdataset format. Each sample contains:
@@ -35,11 +35,16 @@ data/
 - See `src.contracts.TripletSample` for the deserialized type.
 
 ### Eval pair — `eval_pairs.json`
-Frozen at end of Week 1 by `scripts/make_eval_pairs.py`. Schema:
+A general (v2) eval set built by `scripts/make_eval_pairs.py`, which selects clips
+round-robin across the source families (human_action / animal_object_scene /
+curated_stock / optional face_subset). Frozen on the cluster after
+`normalize_data` populates `source_videos/eval` and `references`. Schema:
 
 ```json
 {
-  "version": 1,
+  "version": 2,
+  "frozen": false,
+  "families": [],
   "pairs": [
     {
       "id": "cxk_dalmatian",
@@ -67,8 +72,8 @@ On Windows PowerShell, run:
 powershell -ExecutionPolicy Bypass -File scripts/download_data.ps1
 ```
 
-Pulls:
-- `SwayStar123/CelebV-HQ` (face videos, training pool)
-- `vinthony/HDTF` (talking-head, eval pool)
+Pulls (see `scripts/download_data.sh` for the full set and best-effort handling):
+- General source families — DAVIS + a UCF101 subset (others print manual instructions): action/dance, animal/object/scene, curated stock
+- Optional face subset — `SwayStar123/CelebV-HQ`, `vinthony/HDTF` (talking-head; landmark channel helps)
 - `ljnlonoljpiljm/places365-256px` (scene references)
 - `laion/aesthetics_v2_4.75` (high-aesthetic refs)

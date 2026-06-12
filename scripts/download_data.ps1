@@ -5,8 +5,10 @@ Param(
 
 # Download datasets listed in WORKLOAD.md section 2 (Dataset).
 #
-# Disk use depends on the selected subsets: CelebV-HQ videos.tar, HDTF
-# videos.zip, full Places365-256, and LAION metadata.
+# Pulls the general source families (DAVIS + a UCF101 subset here; others print
+# manual instructions), an optional face subset (CelebV-HQ, HDTF), and reference
+# images (Places365-256, LAION). General + face sources are best-effort; refs are
+# required. Opt out of general sources with WITH_GENERAL_SOURCES=0.
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
@@ -41,28 +43,83 @@ function Format-ByteSize {
 $rawDir = Join-Path $DataDir "raw"
 New-Item -ItemType Directory -Force -Path $rawDir | Out-Null
 
-Write-Host "==> [1/4] CelebV-HQ (face videos, training pool)"
-Invoke-HfDownload @(
-    "download", "SwayStar123/CelebV-HQ", "videos.tar",
-    "--repo-type", "dataset",
-    "--local-dir", (Join-Path $DataDir "raw/celebv-hq")
-)
+$WithGeneral = $(if ($env:WITH_GENERAL_SOURCES) { $env:WITH_GENERAL_SOURCES } else { "1" })
 
-Write-Host "==> [2/4] HDTF (talking-head, eval pool)"
-Invoke-HfDownload @(
-    "download", "global-optima-research/HDTF", "videos.zip", "metadata.csv",
-    "--repo-type", "dataset",
-    "--local-dir", (Join-Path $DataDir "raw/hdtf")
-)
+function Write-Warn { param([string]$Message) Write-Warning $Message }
 
-Write-Host "==> [3/4] Places365-256 (scene references)"
+if ($WithGeneral -eq "1") {
+    Write-Host "==> [general] DAVIS 2017 (animal/object/scene; frame folders) -> data/raw/davis"
+    $davisDir = Join-Path $DataDir "raw/davis"
+    if (Test-Path -LiteralPath (Join-Path $davisDir "JPEGImages")) {
+        Write-Host "    DAVIS already present, skipping."
+    }
+    else {
+        New-Item -ItemType Directory -Force -Path $davisDir | Out-Null
+        $davisZip = Join-Path $davisDir "davis.zip"
+        try {
+            Invoke-WebRequest -Uri "https://data.vision.ee.ethz.ch/csergi/share/davis/DAVIS-2017-trainval-480p.zip" -OutFile $davisZip
+            Expand-Archive -LiteralPath $davisZip -DestinationPath $davisDir -Force
+            Remove-Item -LiteralPath $davisZip -Force
+        }
+        catch {
+            Write-Warn "DAVIS download/extract failed; fetch manually into $davisDir"
+        }
+    }
+
+    Write-Host "==> [general] UCF101 subset (human action; videos) -> data/raw/ucf101"
+    try {
+        Invoke-HfDownload @(
+            "download", "sayakpaul/ucf101-subset",
+            "--repo-type", "dataset",
+            "--local-dir", (Join-Path $DataDir "raw/ucf101")
+        )
+    }
+    catch {
+        Write-Warn "UCF101 subset HF download failed; place .avi/.mp4 under (raw/ucf101)"
+    }
+
+    $manual = [ordered]@{
+        "kinetics" = "Kinetics-700 (human action). Use the official downloader or an HF subset; place clips under"
+        "aist"     = "AIST++ dance. Fetch from google.github.io/aistplusplus_dataset; place .mp4 clips under"
+        "ytvos"    = "YouTube-VOS (frame folders). Register at youtube-vos.org; place per-clip JPEG folders under"
+        "pexels"   = "Pexels stock. Set PEXELS_API_KEY and pull clips, or hand-download into"
+        "pixabay"  = "Pixabay stock. Set PIXABAY_API_KEY and pull clips, or hand-download into"
+    }
+    foreach ($name in $manual.Keys) {
+        $dir = Join-Path $DataDir "raw/$name"
+        New-Item -ItemType Directory -Force -Path $dir | Out-Null
+        Write-Host ("    NOTE: {0} {1}/" -f $manual[$name], $dir)
+    }
+}
+
+Write-Host "==> [face-subset] CelebV-HQ (single root-level videos.tar)"
+try {
+    Invoke-HfDownload @(
+        "download", "SwayStar123/CelebV-HQ", "videos.tar",
+        "--repo-type", "dataset",
+        "--local-dir", (Join-Path $DataDir "raw/celebv-hq")
+    )
+}
+catch { Write-Warn "CelebV-HQ download failed (optional face subset)" }
+
+Write-Host "==> [face-subset] HDTF (talking-head)"
+try {
+    Invoke-HfDownload @(
+        "download", "global-optima-research/HDTF", "videos.zip", "metadata.csv",
+        "--repo-type", "dataset",
+        "--local-dir", (Join-Path $DataDir "raw/hdtf")
+    )
+}
+catch { Write-Warn "HDTF download failed (optional face subset)" }
+
+Write-Host "==> [refs] Places365-256 (scene references)"
 Invoke-HfDownload @(
     "download", "ljnlonoljpiljm/places365-256px",
     "--repo-type", "dataset",
     "--local-dir", (Join-Path $DataDir "raw/places365-256")
 )
 
-Write-Host "==> [4/4] LAION Aesthetics v2 (high-aesthetic refs)"
+Write-Host "==> [refs] LAION Aesthetics v2 (high-aesthetic refs)"
 Invoke-HfDownload @(
     "download", "laion/aesthetics_v2_4.75",
     "--repo-type", "dataset",
@@ -77,22 +134,8 @@ if (Test-Path -LiteralPath $rawDir) {
     }
 }
 
-$requiredFiles = @(
-    (Join-Path $DataDir "raw/celebv-hq/videos.tar"),
-    (Join-Path $DataDir "raw/hdtf/videos.zip"),
-    (Join-Path $DataDir "raw/hdtf/metadata.csv")
-)
-foreach ($required in $requiredFiles) {
-    if (-not (Test-Path -LiteralPath $required)) {
-        throw "expected downloaded file is missing: $required"
-    }
-    if ((Get-Item -LiteralPath $required).Length -le 0) {
-        throw "expected downloaded file is empty: $required"
-    }
-}
-
 Write-Host ""
 Write-Host ("Done. Total: {0}" -f (Format-ByteSize $totalBytes))
 Write-Host ""
-Write-Host "Next: normalize/extract videos into data/source_videos/{train,eval,demo}/ and curate references into data/references/."
-Write-Host "Then run python -m scripts.make_eval_pairs to freeze 30 (video,ref) pairs."
+Write-Host "Next: uv run python -m scripts.normalize_data --data-root $DataDir"
+Write-Host "Then: uv run python -m scripts.make_eval_pairs --freeze   # general v2 eval set"

@@ -37,7 +37,7 @@ from src.contracts import (
     TRIPLET_REFERENCE_SIZE,
     TRIPLET_TARGET_SIZE,
 )
-from src.io_util import write_video_frames
+from src.io_util import read_image, write_video_frames
 
 VIDEO_EXTS = {".mp4", ".mov", ".mkv", ".avi", ".webm"}
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp"}
@@ -46,6 +46,24 @@ CATEGORY_COLUMNS = ("category", "label", "class", "text", "caption", "name")
 URL_COLUMNS = ("url", "URL", "image_url", "jpg_url", "download_url")
 PLACES_CATEGORY_PREFIXES = ("forest", "field", "mountain")
 PLACES_CATEGORY_EXACT = {"town", "street"}
+
+# General source families (WORKLOAD.md §2) for the hidden-subject pivot. Each
+# entry is (raw_subdir, prefix, split, kind). The ``prefix`` MUST match
+# scripts/make_eval_pairs.py SOURCE_FAMILY so the eval builder can detect the
+# family. ``kind`` is "videos" (a tree of video files) or "frames" (per-clip
+# image-sequence folders, e.g. DAVIS / YouTube-VOS). Each dataset goes to
+# exactly one split — distinct datasets per split, so there is no train/eval
+# leakage — and every family is represented in both splits via different
+# datasets (e.g. human_action: ucf101->eval, kinetics+aist->train).
+GENERAL_VIDEO_SOURCES = (
+    ("ucf101", "ucf101", "eval", "videos"),
+    ("davis", "davis", "eval", "frames"),
+    ("pexels", "pexels", "eval", "videos"),
+    ("kinetics", "kinetics", "train", "videos"),
+    ("aist", "aist", "train", "videos"),
+    ("ytvos", "ytvos", "train", "frames"),
+    ("pixabay", "pixabay", "train", "videos"),
+)
 
 
 @dataclass
@@ -639,6 +657,168 @@ def _normalize_demo_videos(args: argparse.Namespace, state: RunState) -> None:
             state.fail("demo", str(video), reason, args.fail_fast)
 
 
+def _normalize_dir_videos(
+    raw_dir: Path,
+    output_dir: Path,
+    *,
+    dataset: str,
+    prefix: str,
+    limit: int | None,
+    max_frames: int,
+    min_frames: int,
+    target_size: int,
+    fps: int,
+    overwrite: bool,
+    dry_run: bool,
+    fail_fast: bool,
+    state: RunState,
+) -> None:
+    """Normalize a directory tree of video files into ``output_dir``.
+
+    Generic ingest for the general video source families (UCF101, Kinetics,
+    AIST++, Pexels, Pixabay, or any video-form dataset). Optional: if ``raw_dir``
+    is absent the source is skipped with a warning, so runs without that dataset
+    downloaded are unaffected.
+    """
+    if not raw_dir.exists():
+        state.warn(f"{dataset}: raw dir missing ({raw_dir}); skipping")
+        return
+
+    videos = sorted(p for p in raw_dir.rglob("*") if p.is_file() and p.suffix.lower() in VIDEO_EXTS)
+    rel_names = _limit_items([v.relative_to(raw_dir).as_posix() for v in videos], limit)
+    selected = videos[: len(rel_names)]
+    limit_note = "all" if limit is None else str(limit)
+    print(f"{dataset}: normalizing {len(selected)} video files (limit={limit_note})")
+
+    for index, video in enumerate(tqdm(selected, desc=dataset, unit="video")):
+        rel = video.relative_to(raw_dir).as_posix()
+        out = output_dir / f"{prefix}_{index:06d}_{_hash8(rel)}.mp4"
+        try:
+            status, reason, frames = _normalize_video_file(
+                video,
+                out,
+                max_frames=max_frames,
+                min_frames=min_frames,
+                target_size=target_size,
+                fps=fps,
+                overwrite=overwrite,
+                dry_run=dry_run,
+            )
+            state.record(dataset, rel, out, status, reason, frames)
+            if status == "failed":
+                state.fail(dataset, rel, reason, fail_fast)
+        except Exception as exc:
+            state.fail(dataset, rel, str(exc), fail_fast)
+
+
+def _normalize_frame_folders(
+    raw_dir: Path,
+    output_dir: Path,
+    *,
+    dataset: str,
+    prefix: str,
+    limit: int | None,
+    max_frames: int,
+    min_frames: int,
+    target_size: int,
+    fps: int,
+    overwrite: bool,
+    dry_run: bool,
+    fail_fast: bool,
+    state: RunState,
+) -> None:
+    """Assemble per-clip image-sequence folders (DAVIS, YouTube-VOS) into videos.
+
+    Each directory that directly contains image frames becomes one clip. Frames
+    are read at ``target_size``, written to a temp mp4, then run through the same
+    normalize/probe path as every other source. Optional: skipped with a warning
+    if ``raw_dir`` is absent.
+    """
+    if not raw_dir.exists():
+        state.warn(f"{dataset}: raw dir missing ({raw_dir}); skipping")
+        return
+
+    clip_dirs = sorted(
+        {p.parent for p in raw_dir.rglob("*") if p.is_file() and p.suffix.lower() in IMAGE_EXTS}
+    )
+    rel_names = _limit_items([d.relative_to(raw_dir).as_posix() for d in clip_dirs], limit)
+    selected = clip_dirs[: len(rel_names)]
+    limit_note = "all" if limit is None else str(limit)
+    print(f"{dataset}: assembling {len(selected)} frame-folder clips (limit={limit_note})")
+
+    staging_dir = output_dir / ".staging"
+    for index, clip_dir in enumerate(tqdm(selected, desc=dataset, unit="clip")):
+        rel = clip_dir.relative_to(raw_dir).as_posix()
+        out = output_dir / f"{prefix}_{index:06d}_{_hash8(rel)}.mp4"
+        images = sorted(
+            p for p in clip_dir.iterdir() if p.is_file() and p.suffix.lower() in IMAGE_EXTS
+        )
+        if len(images) < min_frames:
+            state.record(dataset, rel, out, "failed", f"only {len(images)} frames", len(images))
+            state.fail(dataset, rel, f"only {len(images)} frames", fail_fast)
+            continue
+        if dry_run:
+            state.record(dataset, rel, out, "planned", "dry run")
+            continue
+        if out.exists() and not overwrite:
+            existing_ok, _reason, existing_frames = _probe_video(
+                out, min_frames=min_frames, target_size=target_size
+            )
+            if existing_ok:
+                state.record(dataset, rel, out, "skipped", "existing valid output", existing_frames)
+                continue
+        staging_dir.mkdir(parents=True, exist_ok=True)
+        tmp_in = staging_dir / f"{prefix}_{index:06d}.mp4"
+        try:
+            frames = torch.stack([read_image(p, size=target_size) for p in images[:max_frames]])
+            write_video_frames(frames, tmp_in, fps=fps)
+            status, reason, n = _normalize_video_file(
+                tmp_in,
+                out,
+                max_frames=max_frames,
+                min_frames=min_frames,
+                target_size=target_size,
+                fps=fps,
+                overwrite=overwrite,
+                dry_run=False,
+            )
+            state.record(dataset, rel, out, status, reason, n)
+            if status == "failed":
+                state.fail(dataset, rel, reason, fail_fast)
+        except Exception as exc:
+            state.fail(dataset, rel, str(exc), fail_fast)
+        finally:
+            tmp_in.unlink(missing_ok=True)
+    try:
+        staging_dir.rmdir()
+    except OSError:
+        pass
+
+
+def _normalize_general_sources(args: argparse.Namespace, state: RunState) -> None:
+    """Ingest the general source families (WORKLOAD.md §2) per GENERAL_VIDEO_SOURCES."""
+    for subdir, prefix, split, kind in GENERAL_VIDEO_SOURCES:
+        out_dir = args.source_videos_dir / split
+        limit = args.max_eval_videos if split == "eval" else args.max_train_videos
+        frames = args.eval_frames if split == "eval" else args.train_frames
+        handler = _normalize_frame_folders if kind == "frames" else _normalize_dir_videos
+        handler(
+            args.raw_root / subdir,
+            out_dir,
+            dataset=subdir,
+            prefix=prefix,
+            limit=limit,
+            max_frames=frames,
+            min_frames=args.min_frames,
+            target_size=args.target_size,
+            fps=args.fps,
+            overwrite=args.overwrite,
+            dry_run=args.dry_run,
+            fail_fast=args.fail_fast,
+            state=state,
+        )
+
+
 def _count_valid_videos(path: Path, *, min_frames: int, target_size: int) -> int:
     if not path.exists():
         return 0
@@ -753,6 +933,7 @@ def _parse_args() -> argparse.Namespace:
     args.request_timeout = 10.0
     args.skip_videos = False
     args.skip_references = False
+    args.skip_extra_sources = False
     args.dry_run = False
     args.validate_only = False
     args.overwrite = False
@@ -812,6 +993,8 @@ def main() -> None:
             state=state,
         )
         _normalize_demo_videos(args, state)
+        if not args.skip_extra_sources:
+            _normalize_general_sources(args, state)
 
     if not args.skip_references:
         _normalize_parquet_references(

@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
 # Download datasets listed in WORKLOAD.md §2 (Dataset).
 #
-# All datasets are ungated. Disk use depends on the selected subsets:
-# CelebV-HQ videos.tar, HDTF videos.zip, full Places365-256, and LAION metadata.
+# Pulls the general source families (DAVIS + a UCF101 subset are fetched here;
+# Kinetics/AIST++/YouTube-VOS/Pexels/Pixabay print manual instructions), an
+# optional face subset (CelebV-HQ, HDTF), and reference images (Places365-256,
+# LAION aesthetics). General + face sources are best-effort and tolerant of
+# failure; references are required. Opt out of general sources with
+# WITH_GENERAL_SOURCES=0.
 
 set -euo pipefail
 
@@ -46,37 +50,78 @@ hf_download() {
 echo "==> Hugging Face download settings: HF_MAX_WORKERS=$HF_MAX_WORKERS, HF_HUB_DISABLE_XET=$HF_HUB_DISABLE_XET"
 echo "==> Cache: HF_HOME=${HF_HOME:-$DATA_DIR/.hf-home}, HF_HUB_CACHE=${HF_HUB_CACHE:-$DATA_DIR/.hf-cache}"
 
-echo "==> [1/4] CelebV-HQ (face videos, training pool)"
-# Current dataset layout has a single root-level videos.tar rather than numbered shards.
+# ---------------------------------------------------------------------------
+# General source families (WORKLOAD.md §2) — the hidden-subject pivot.
+# Best-effort and tolerant: each block warns instead of aborting, and sources
+# needing registration/API keys create the target dir + print instructions.
+# normalize_data ingests data/raw/<source>/ (video trees) plus frame-folder
+# datasets (DAVIS, YouTube-VOS). Opt out with WITH_GENERAL_SOURCES=0.
+# ---------------------------------------------------------------------------
+WITH_GENERAL_SOURCES="${WITH_GENERAL_SOURCES:-1}"
+warn() { echo "WARN: $*" >&2; }
+
+if [[ "$WITH_GENERAL_SOURCES" == "1" ]]; then
+    echo "==> [general] DAVIS 2017 (animal/object/scene; frame folders) -> data/raw/davis"
+    DAVIS_URL="https://data.vision.ee.ethz.ch/csergi/share/davis/DAVIS-2017-trainval-480p.zip"
+    if [[ -d "$DATA_DIR/raw/davis/JPEGImages" ]]; then
+        echo "    DAVIS already present, skipping."
+    else
+        mkdir -p "$DATA_DIR/raw/davis"
+        if curl -fsSL "$DAVIS_URL" -o "$DATA_DIR/raw/davis/davis.zip"; then
+            ( cd "$DATA_DIR/raw/davis" && unzip -q -o davis.zip && rm -f davis.zip ) \
+                || warn "DAVIS unzip failed; extract manually into $DATA_DIR/raw/davis/"
+        else
+            warn "DAVIS download failed ($DAVIS_URL); fetch manually into $DATA_DIR/raw/davis/"
+        fi
+    fi
+
+    echo "==> [general] UCF101 subset (human action; videos) -> data/raw/ucf101"
+    hf_download sayakpaul/ucf101-subset --repo-type dataset \
+        --local-dir "$DATA_DIR/raw/ucf101" \
+        || warn "UCF101 subset HF download failed; place .avi/.mp4 under $DATA_DIR/raw/ucf101/"
+
+    # Sources needing registration / API keys / large bespoke downloaders:
+    # create the target dir and print instructions rather than guessing a URL.
+    while IFS='|' read -r name msg; do
+        [[ -z "$name" ]] && continue
+        mkdir -p "$DATA_DIR/raw/$name"
+        echo "    NOTE: $msg $DATA_DIR/raw/$name/"
+    done <<'EOF'
+kinetics|Kinetics-700 (human action). Use github.com/cvdfoundation/kinetics-dataset or an HF subset; place clips under
+aist|AIST++ dance. Fetch from google.github.io/aistplusplus_dataset; place .mp4 clips under
+ytvos|YouTube-VOS (frame folders). Register at youtube-vos.org; place per-clip JPEG folders under
+pexels|Pexels stock (multi-subject). Set PEXELS_API_KEY and pull clips, or hand-download into
+pixabay|Pixabay stock (multi-subject). Set PIXABAY_API_KEY and pull clips, or hand-download into
+EOF
+fi
+
+# ---------------------------------------------------------------------------
+# Optional face subset — talking-head clips where the landmark channel helps.
+# Tolerant: faces are no longer the bulk of the data.
+# ---------------------------------------------------------------------------
+echo "==> [face-subset] CelebV-HQ (single root-level videos.tar)"
 hf_download SwayStar123/CelebV-HQ videos.tar --repo-type dataset \
-    --local-dir "$DATA_DIR/raw/celebv-hq"
+    --local-dir "$DATA_DIR/raw/celebv-hq" \
+    || warn "CelebV-HQ download failed (optional face subset)"
 
-echo "==> [2/4] HDTF (talking-head, eval pool)"
-# vinthony/HDTF currently contains only repository metadata. This mirror exposes
-# the original HDTF videos as videos.zip without pulling the larger tensor dumps.
+echo "==> [face-subset] HDTF (talking-head)"
 hf_download global-optima-research/HDTF videos.zip metadata.csv --repo-type dataset \
-    --local-dir "$DATA_DIR/raw/hdtf"
+    --local-dir "$DATA_DIR/raw/hdtf" \
+    || warn "HDTF download failed (optional face subset)"
 
-echo "==> [3/4] Places365-256 (scene references)"
+# ---------------------------------------------------------------------------
+# Reference images (required — every output needs a reference domain).
+# ---------------------------------------------------------------------------
+echo "==> [refs] Places365-256 (scene references)"
 hf_download ljnlonoljpiljm/places365-256px --repo-type dataset \
     --local-dir "$DATA_DIR/raw/places365-256"
 
-echo "==> [4/4] LAION Aesthetics v2 (high-aesthetic refs)"
+echo "==> [refs] LAION Aesthetics v2 (high-aesthetic refs)"
 hf_download laion/aesthetics_v2_4.75 --repo-type dataset \
     --local-dir "$DATA_DIR/raw/laion-aes-475"
 
 echo
-for required in \
-    "$DATA_DIR/raw/celebv-hq/videos.tar" \
-    "$DATA_DIR/raw/hdtf/videos.zip" \
-    "$DATA_DIR/raw/hdtf/metadata.csv"; do
-    if [[ ! -s "$required" ]]; then
-        echo "ERROR: expected downloaded file is missing or empty: $required" >&2
-        exit 1
-    fi
-done
-
 echo "Done. Total: $(du -sh "$DATA_DIR/raw" | cut -f1)"
 echo
-echo "Next: normalize/extract videos into data/source_videos/{train,eval,demo}/ and curate references into data/references/."
-echo "Then run python -m scripts.make_eval_pairs to freeze 30 (video,ref) pairs."
+echo "Next: uv run python -m scripts.normalize_data --data-root \"$DATA_DIR\""
+echo "Then: uv run python -m scripts.make_eval_pairs --freeze   # general v2 eval set"

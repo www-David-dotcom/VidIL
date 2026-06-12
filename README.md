@@ -33,7 +33,7 @@ project-root/
 │   ├── teacher/         ← Person A — PTDiffusion + temporal pipeline + data factory
 │   ├── student/         ← Person B — Hidden-Illusion Conditioner + training
 │   └── eval/            ← Person C — metrics, baselines, ablation, human study
-├── scripts/             ← weight/data download + SLURM launchers
+├── scripts/             ← weight/data download + job launchers
 └── outputs/             ← all generated artifacts (gitignored)
 ```
 

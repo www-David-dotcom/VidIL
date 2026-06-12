@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
 # Download datasets listed in WORKLOAD.md §2 (Dataset).
 #
-# Pulls the general source families (DAVIS + a UCF101 subset are fetched here;
-# Kinetics/AIST++/YouTube-VOS/Pexels/Pixabay print manual instructions), an
-# optional face subset (CelebV-HQ, HDTF), and reference images (Places365-256,
-# LAION aesthetics). General + face sources are best-effort and tolerant of
-# failure; references are required. Opt out of general sources with
-# WITH_GENERAL_SOURCES=0.
+# Source videos: UCF101 (human action) + DAVIS (animal/object/scene) are fetched
+# here; AIST++ (dance) prints a manual instruction (bespoke downloader). Plus
+# reference images (Places365-256, LAION aesthetics). General sources are
+# best-effort and tolerant of failure; references are required. Opt out of the
+# general video sources with WITH_GENERAL_SOURCES=0.
 
 set -euo pipefail
 
@@ -36,11 +35,6 @@ export OMP_NUM_THREADS="${OMP_NUM_THREADS:-1}"
 export MKL_NUM_THREADS="${MKL_NUM_THREADS:-1}"
 export OPENBLAS_NUM_THREADS="${OPENBLAS_NUM_THREADS:-1}"
 export NUMEXPR_NUM_THREADS="${NUMEXPR_NUM_THREADS:-1}"
-if [[ -n "${SLURM_TMPDIR:-}" ]]; then
-    export TMPDIR="${TMPDIR:-$SLURM_TMPDIR}"
-    export HF_HOME="${HF_HOME:-$SLURM_TMPDIR/hf-home}"
-    export HF_HUB_CACHE="${HF_HUB_CACHE:-$SLURM_TMPDIR/hf-cache}"
-fi
 mkdir -p "$DATA_DIR/raw" "${HF_HOME:-$DATA_DIR/.hf-home}" "${HF_HUB_CACHE:-$DATA_DIR/.hf-cache}"
 
 hf_download() {
@@ -55,7 +49,7 @@ echo "==> Cache: HF_HOME=${HF_HOME:-$DATA_DIR/.hf-home}, HF_HUB_CACHE=${HF_HUB_C
 # Best-effort and tolerant: each block warns instead of aborting, and sources
 # needing registration/API keys create the target dir + print instructions.
 # normalize_data ingests data/raw/<source>/ (video trees) plus frame-folder
-# datasets (DAVIS, YouTube-VOS). Opt out with WITH_GENERAL_SOURCES=0.
+# datasets (DAVIS). Opt out with WITH_GENERAL_SOURCES=0.
 # ---------------------------------------------------------------------------
 WITH_GENERAL_SOURCES="${WITH_GENERAL_SOURCES:-1}"
 warn() { echo "WARN: $*" >&2; }
@@ -87,27 +81,9 @@ if [[ "$WITH_GENERAL_SOURCES" == "1" ]]; then
         mkdir -p "$DATA_DIR/raw/$name"
         echo "    NOTE: $msg $DATA_DIR/raw/$name/"
     done <<'EOF'
-kinetics|Kinetics-700 (human action). Use github.com/cvdfoundation/kinetics-dataset or an HF subset; place clips under
-aist|AIST++ dance. Fetch from google.github.io/aistplusplus_dataset; place .mp4 clips under
-ytvos|YouTube-VOS (frame folders). Register at youtube-vos.org; place per-clip JPEG folders under
-pexels|Pexels stock (multi-subject). Set PEXELS_API_KEY and pull clips, or hand-download into
-pixabay|Pixabay stock (multi-subject). Set PIXABAY_API_KEY and pull clips, or hand-download into
+aist|AIST++ dance (human action). Fetch from google.github.io/aistplusplus_dataset; place .mp4 clips under
 EOF
 fi
-
-# ---------------------------------------------------------------------------
-# Optional face subset — talking-head clips where the landmark channel helps.
-# Tolerant: faces are no longer the bulk of the data.
-# ---------------------------------------------------------------------------
-echo "==> [face-subset] CelebV-HQ (single root-level videos.tar)"
-hf_download SwayStar123/CelebV-HQ videos.tar --repo-type dataset \
-    --local-dir "$DATA_DIR/raw/celebv-hq" \
-    || warn "CelebV-HQ download failed (optional face subset)"
-
-echo "==> [face-subset] HDTF (talking-head)"
-hf_download global-optima-research/HDTF videos.zip metadata.csv --repo-type dataset \
-    --local-dir "$DATA_DIR/raw/hdtf" \
-    || warn "HDTF download failed (optional face subset)"
 
 # ---------------------------------------------------------------------------
 # Reference images (required — every output needs a reference domain).

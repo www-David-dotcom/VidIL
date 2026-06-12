@@ -9,7 +9,7 @@ data/
 ├── eval_pairs.json              COMMITTED.  General (source_video, reference, prompt, α) pairs; v2 frozen on the cluster.
 ├── references/                  gitignored. Generated/curated reference images at 1024×1024.
 ├── source_videos/               gitignored.  Pulled by scripts/download_data.sh.
-│   ├── train/                       general families (action/dance, scene) + optional face subset.
+│   ├── train/                       UCF101 + AIST++ (action/dance) + DAVIS (scene); bulk of each dataset.
 │   ├── eval/                        clips referenced by eval_pairs.json (general families).
 │   └── demo/                        Self-recorded + canonical (cxk_basketball.mp4).
 ├── structures/                  gitignored.  S(x_t) tensors, one per clip.
@@ -36,8 +36,8 @@ data/
 
 ### Eval pair — `eval_pairs.json`
 A general (v2) eval set built by `scripts/make_eval_pairs.py`, which selects clips
-round-robin across the source families (human_action / animal_object_scene /
-curated_stock / optional face_subset). Frozen on the cluster after
+round-robin across the source families (human_action via UCF101 + AIST++,
+animal_object_scene via DAVIS). Frozen on the cluster after
 `normalize_data` populates `source_videos/eval` and `references`. Schema:
 
 ```json
@@ -73,7 +73,6 @@ powershell -ExecutionPolicy Bypass -File scripts/download_data.ps1
 ```
 
 Pulls (see `scripts/download_data.sh` for the full set and best-effort handling):
-- General source families — DAVIS + a UCF101 subset (others print manual instructions): action/dance, animal/object/scene, curated stock
-- Optional face subset — `SwayStar123/CelebV-HQ`, `vinthony/HDTF` (talking-head; landmark channel helps)
+- Source videos — UCF101 (human action) + DAVIS (animal/object/scene) fetched; AIST++ (dance) via a printed manual instruction
 - `ljnlonoljpiljm/places365-256px` (scene references)
 - `laion/aesthetics_v2_4.75` (high-aesthetic refs)

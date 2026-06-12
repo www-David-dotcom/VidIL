@@ -3,12 +3,14 @@
 Owned by: Person A.
 See WORKLOAD.md §3.1 step 6.
 
-Driven by `scripts/launch_data_factory.sh` as a SLURM array job. Each shard is
-self-contained, so Person B's training loop can stream new shards as they land.
+Driven by `scripts/launch_data_factory.sh` (no SLURM): run one shard per job and
+launch many jobs in parallel, one per --shard-index, via your cluster's job
+submitter. Each shard is self-contained, so Person B's training loop can stream
+new shards as they land.
 
 CLI:
     python -m src.teacher.data_factory \
-        --shard-index $SLURM_ARRAY_TASK_ID \
+        --shard-index 0 \
         --total-shards 48 \
         --output-dir data/training_triplets
 """

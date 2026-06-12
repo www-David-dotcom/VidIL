@@ -35,11 +35,6 @@ export OMP_NUM_THREADS="${OMP_NUM_THREADS:-1}"
 export MKL_NUM_THREADS="${MKL_NUM_THREADS:-1}"
 export OPENBLAS_NUM_THREADS="${OPENBLAS_NUM_THREADS:-1}"
 export NUMEXPR_NUM_THREADS="${NUMEXPR_NUM_THREADS:-1}"
-if [[ -n "${SLURM_TMPDIR:-}" ]]; then
-    export TMPDIR="${TMPDIR:-$SLURM_TMPDIR}"
-    export HF_HOME="${HF_HOME:-$SLURM_TMPDIR/hf-home}"
-    export HF_HUB_CACHE="${HF_HUB_CACHE:-$SLURM_TMPDIR/hf-cache}"
-fi
 mkdir -p "$WEIGHTS_DIR" "${HF_HOME:-$WEIGHTS_DIR/.hf-home}" "${HF_HUB_CACHE:-$WEIGHTS_DIR/.hf-cache}"
 
 hf_download() {

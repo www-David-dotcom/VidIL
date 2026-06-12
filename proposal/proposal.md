@@ -142,12 +142,9 @@ We do not need to train a large model, but datasets are useful for testing, sele
 
 | Dataset | Link | Use |
 |---|---|---|
-| VoxCeleb2 | [Oxford VGG page](https://www.robots.ox.ac.uk/~vgg/data/voxceleb/vox2.html) | Large-scale face/talking video source; access restrictions mean we may use only allowed samples or alternatives. |
-| CelebV-HQ | [project page](https://celebv-hq.github.io/) | High-quality celebrity face videos with attributes; good for controlled face/profile examples if accessible. |
-| TalkingHead-1KH | [GitHub](https://github.com/tcwang0509/TalkingHead-1KH) | Talking-head video clips; useful for face motion and profile tests. |
-| MEAD | [project page](https://wywu.github.io/projects/MEAD/MEAD.html) | Emotional talking-face videos; useful for mouth/expression motion. |
-| DAVIS | [project page](https://data.vision.ee.ethz.ch/cvl/DAVIS/) | Video object segmentation benchmark; useful for general temporal consistency tests. |
-| YouTube-VOS | [project page](https://youtube-vos.org/) | Video object segmentation; useful if testing non-face silhouettes. |
+| UCF101 | [page](https://www.crcv.ucf.edu/data/UCF101.php) | Human-action source videos (whole-body motion). |
+| AIST++ | [page](https://google.github.io/aistplusplus_dataset/) | Dance source videos (whole-body motion). |
+| DAVIS | [project page](https://data.vision.ee.ethz.ch/cvl/DAVIS/) | Animal/object/scene source videos with clean subject masks. |
 | Places365 | [MIT CSAIL page](http://places2.csail.mit.edu/) | Landscape/town/scene reference images. |
 | ADE20K | [MIT CSAIL page](https://ade20k.csail.mit.edu/) | Scene images and segmentation labels; useful for town/forest/object-part reference analysis. |
 | COCO-Stuff | [GitHub](https://github.com/nightrome/cocostuff) | Stuff/thing segmentation categories for reference-image object vocabulary. |

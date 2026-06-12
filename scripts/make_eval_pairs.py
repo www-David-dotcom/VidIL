@@ -4,10 +4,10 @@ Owned by: Person C.
 See WORKLOAD.md §3.3 step 3.
 
 The eval set is deliberately GENERAL: it spans the source families defined in
-WORKLOAD.md §2 (human action / dance, animal / object / scene, curated stock,
-and an optional face subset) rather than being all talking-head clips. Auto
-pairs are selected round-robin across whatever families normalize_data has
-produced, so the frozen set is balanced instead of dominated by one source.
+WORKLOAD.md §2 (human action / dance via UCF101 + AIST++, and animal / object /
+scene via DAVIS) rather than being all talking-head clips. Auto pairs are
+selected round-robin across whatever families normalize_data has produced, so
+the frozen set is balanced instead of dominated by one source.
 
 This must be run on a machine where ``data/source_videos/eval/`` and
 ``data/references/`` have been populated by ``scripts/normalize_data`` (i.e. the
@@ -35,14 +35,8 @@ IMAGE_EXTS = {".jpg", ".jpeg", ".png"}
 # emits. Unknown prefixes fall back to "other" so the set still builds.
 SOURCE_FAMILY = {
     "ucf101": "human_action",
-    "kinetics": "human_action",
     "aist": "human_action",
     "davis": "animal_object_scene",
-    "ytvos": "animal_object_scene",
-    "pexels": "curated_stock",
-    "pixabay": "curated_stock",
-    "celebvhq": "face_subset",
-    "hdtf": "face_subset",
 }
 
 CANONICAL_PAIR = {

@@ -5,10 +5,10 @@ Param(
 
 # Download datasets listed in WORKLOAD.md section 2 (Dataset).
 #
-# Pulls the general source families (DAVIS + a UCF101 subset here; others print
-# manual instructions), an optional face subset (CelebV-HQ, HDTF), and reference
-# images (Places365-256, LAION). General + face sources are best-effort; refs are
-# required. Opt out of general sources with WITH_GENERAL_SOURCES=0.
+# Source videos: UCF101 (human action) + DAVIS (animal/object/scene) fetched
+# here; AIST++ (dance) prints a manual instruction. Plus reference images
+# (Places365-256, LAION). General sources are best-effort; refs are required.
+# Opt out of the general video sources with WITH_GENERAL_SOURCES=0.
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
@@ -79,11 +79,7 @@ if ($WithGeneral -eq "1") {
     }
 
     $manual = [ordered]@{
-        "kinetics" = "Kinetics-700 (human action). Use the official downloader or an HF subset; place clips under"
-        "aist"     = "AIST++ dance. Fetch from google.github.io/aistplusplus_dataset; place .mp4 clips under"
-        "ytvos"    = "YouTube-VOS (frame folders). Register at youtube-vos.org; place per-clip JPEG folders under"
-        "pexels"   = "Pexels stock. Set PEXELS_API_KEY and pull clips, or hand-download into"
-        "pixabay"  = "Pixabay stock. Set PIXABAY_API_KEY and pull clips, or hand-download into"
+        "aist" = "AIST++ dance (human action). Fetch from google.github.io/aistplusplus_dataset; place .mp4 clips under"
     }
     foreach ($name in $manual.Keys) {
         $dir = Join-Path $DataDir "raw/$name"
@@ -91,26 +87,6 @@ if ($WithGeneral -eq "1") {
         Write-Host ("    NOTE: {0} {1}/" -f $manual[$name], $dir)
     }
 }
-
-Write-Host "==> [face-subset] CelebV-HQ (single root-level videos.tar)"
-try {
-    Invoke-HfDownload @(
-        "download", "SwayStar123/CelebV-HQ", "videos.tar",
-        "--repo-type", "dataset",
-        "--local-dir", (Join-Path $DataDir "raw/celebv-hq")
-    )
-}
-catch { Write-Warn "CelebV-HQ download failed (optional face subset)" }
-
-Write-Host "==> [face-subset] HDTF (talking-head)"
-try {
-    Invoke-HfDownload @(
-        "download", "global-optima-research/HDTF", "videos.zip", "metadata.csv",
-        "--repo-type", "dataset",
-        "--local-dir", (Join-Path $DataDir "raw/hdtf")
-    )
-}
-catch { Write-Warn "HDTF download failed (optional face subset)" }
 
 Write-Host "==> [refs] Places365-256 (scene references)"
 Invoke-HfDownload @(

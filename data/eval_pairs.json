@@ -2,7 +2,7 @@
   "version": 2,
   "frozen": false,
   "families": [],
-  "notes": "v2 general eval set. v1 (29 HDTF talking-head -> places365 scene pairs) was retired in the hidden-subject refactor. Only the canonical demo pair is committed here; the full 30-pair general set spanning the source families (human_action, animal_object_scene, curated_stock, optional face_subset) must be regenerated and frozen on the cluster after scripts/normalize_data populates data/source_videos/eval and data/references, via: uv run python -m scripts.make_eval_pairs --freeze",
+  "notes": "v2 general eval set. v1 (29 HDTF talking-head -> places365 scene pairs) was retired in the hidden-subject refactor. Only the canonical demo pair is committed here; the full 30-pair general set spanning the source families (human_action via UCF101+AIST++, animal_object_scene via DAVIS) must be regenerated and frozen on the cluster after scripts/normalize_data populates data/source_videos/eval and data/references, via: uv run python -m scripts.make_eval_pairs --freeze",
   "pairs": [
     {
       "id": "cxk_dalmatian",

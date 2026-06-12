@@ -168,7 +168,7 @@ uv lock --upgrade                                # bump everything to latest com
 
 - **All three teammates edit `pyproject.toml` only via `uv add` / `uv remove`** — never hand-edit. This keeps `uv.lock` in sync.
 - **Commit `pyproject.toml` AND `uv.lock`** so the cluster reproduces the local environment byte-identically.
-- **SLURM scripts source `.venv/bin/activate`** and then call `uv run ...` (see `scripts/launch_*.sh`).
+- **Launch scripts** (`scripts/launch_*.sh`) call `uv run ...` directly — there is no SLURM; submit them via the cluster's job runner (one job per shard / per config).
 - **Heavy / source-installed deps** (SAM 2, Grounding DINO, vendored PTDiffusion, vendored AnyV2V) are NOT in `pyproject.toml`; they are pulled by `scripts/install_extras.sh` from upstream git repos.
 
 ---
@@ -183,8 +183,8 @@ subset, not the focus.
 
 | Family | Source | Notes |
 |---|---|---|
-| Human action / sports / dance | UCF101, Kinetics-700 (subset), AIST++ | whole-body motion; closest to the canonical CXK basketball case; strong silhouette/pose signal |
-| Animal / object / scene video | DAVIS, YouTube-VOS | clean subject masks for animals, objects, and scenes — matches the §0 generalization table |
+| Human action / dance | UCF101, AIST++ | whole-body motion; closest to the canonical CXK basketball case; strong silhouette/pose signal |
+| Animal / object / scene video | DAVIS | clean subject masks for animals, objects, and scenes — matches the §0 generalization table |
 
 **Reference images**
 
@@ -217,7 +217,6 @@ ControlNet (teacher) ──► monster-labs/control_v1p_sd15_qrcode_monster
                         Custom student adapter trained from scratch (Person B)
 
 IP-Adapter ────────────► h94/IP-Adapter           (ip-adapter-plus_sd15.bin)
-                        h94/IP-Adapter-FaceID    (optional — face subset only; main path uses plain IP-Adapter)
 
 Structure tools ──────► MediaPipe Face Landmarker (face_landmarker_v2_with_blendshapes.task)
                         facebook/sam2-hiera-base-plus (video segmentation)
@@ -290,8 +289,8 @@ project-root/
 │   ├── download_weights.sh
 │   ├── download_data.sh
 │   ├── make_eval_pairs.py             freezes the 30 eval pairs
-│   ├── launch_data_factory.sh         SLURM script for Person A's data factory
-│   └── launch_student_train.sh        SLURM script for Person B's training
+│   ├── launch_data_factory.sh         job runner (no SLURM) for Person A's data factory
+│   └── launch_student_train.sh        job runner (no SLURM) for Person B's training
 └── outputs/
     ├── teacher/                       teacher videos per eval pair
     ├── student_ckpts/                 student checkpoints
@@ -319,13 +318,13 @@ project-root/
 
 **What Person A builds, owns, and ships:**
 
-1. **Source video ingestion.** Pull the general source families from §2 (human action/sports/dance — UCF101, Kinetics-700 subset, AIST++; animal/object/scene — DAVIS, YouTube-VOS; curated multi-subject stock — Pexels / Pixabay / team-recorded covering single-person whole-body action, person-plus-animal, animal-only, and distinctive-background scenes) **plus** an optional talking-head subset (CelebV-HQ / HDTF) where the landmark channel helps. Normalize all to 512×512 at 24 fps, 5–10 second clips, deduplicate. Produce `data/source_videos/<split>/<clip_id>.mp4`. The canonical demo clip — CXK playing basketball — lives here as `data/source_videos/demo/cxk_basketball.mp4`.
+1. **Source video ingestion.** Pull the source families from §2: human action / dance (UCF101, AIST++) and animal / object / scene (DAVIS), each split within itself into train/eval by `scripts/normalize_data` (no separate face dataset). Normalize all to 512×512 at 24 fps, 5–10 second clips, deduplicate. Produce `data/source_videos/<split>/<clip_id>.mp4`. The canonical demo clip — CXK playing basketball — lives here as `data/source_videos/demo/cxk_basketball.mp4`.
 2. **Structure extraction stack** (`src/structure/`). General-purpose — not face-specific. All five maps for every frame:
    - **Subject masks**: SAM 2 video predictor, seeded by Grounding DINO open-vocabulary detection on frame 0 with prompts `"person . animal . prominent object"`. Produces one or more temporally-tracked masks for any salient subject (a person, a dog, both). Channel is the union of subject masks.
    - **Canny + HED edges**: captures background structure too (buildings, trees, skylines), not just subject outlines.
    - **DPT depth**: general scene geometry, subject-agnostic.
    - **Gaussian-blurred grayscale low-frequency luminance**: preserves coarse global composition; this is the channel most directly responsible for the "squint and see the source" effect.
-   - **Landmark heatmap (optional, face-conditional)**: MediaPipe Face Landmarker → 478 landmarks → rasterized heatmap, **only when a face is detected with confidence ≥ 0.7**; otherwise this channel is zeroed. This gives extra fidelity for face-containing clips (HDTF, talking-head) without breaking on non-face clips (dog running, CXK whole-body action).
+   - **Landmark heatmap (optional, face-conditional)**: MediaPipe Face Landmarker → 478 landmarks → rasterized heatmap, **only when a face is detected with confidence ≥ 0.7**; otherwise this channel is zeroed. It adds fidelity on the rare clip where a face happens to appear, without breaking on the non-face clips that dominate the corpus (a dog running, CXK whole-body action).
    - Concatenate into 5-channel `S(x_t)` tensor. **This tensor is the structure contract** with Person B; the schema is fixed regardless of which source content is in the clip.
 3. **Optical flow** (`src/flow/raft.py`, `src/flow/warp.py`). RAFT `raft_large` from `torchvision`; softmax-splat forward warp. Used by both the teacher pipeline (intermediate-frame propagation) and Person C (temporal metric). Person A is the canonical owner of this module.
 4. **PTDiffusion integration** (`src/teacher/ptdiffusion/`). Vendor the upstream `XiangGao1102/PTDiffusion` code, refactor `inference.py` into a stateful class that exposes `generate(reference_image, prompt, structure_map, alpha) → image`. Add support for batched reference images. Critical: expose `direct_transfer_steps`, `decayed_transfer_steps`, `async_ahead_steps`, and `exponent` as the α-knob axes.
@@ -337,7 +336,7 @@ project-root/
    - Optional: temporal smoothing in latent space (running average over a 3-frame window)
 6. **Data factory** (`src/teacher/data_factory.py`, `scripts/launch_data_factory.sh`). Distributed teacher run that produces the training corpus:
    - Cartesian product of 5,000 source clips × 12 reference images × 4 α values = ~240K candidate triplets; subsample/filter to ~60K final triplets that pass quality gates (DINOv2 sim > τ_ref AND silhouette IoU > τ_struct)
-   - SLURM array job across all 48 GPUs; each GPU produces ~1,500 triplets, total run ~24 h wall time
+   - One job per shard across the available GPUs (no SLURM array); each shard produces ~1,500 triplets, total run ~24 h wall time
    - Output webdataset shards consumed directly by Person B's training loop
    - Each shard is self-contained, so Person B can start training as soon as the first shard lands
 7. **Quality control + dataset card.** Run automated DINOv2 reference-similarity + structure-fidelity pass; reject the bottom 20%. Write `data/training_triplets/README.md` with schema, license info, and known failure modes.

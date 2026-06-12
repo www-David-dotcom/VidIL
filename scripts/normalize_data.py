@@ -10,15 +10,10 @@ Typical production run:
 from __future__ import annotations
 
 import argparse
-import csv
 import hashlib
 import io
 import json
-import shutil
-import tarfile
-import tempfile
 import urllib.request
-import zipfile
 from collections.abc import Iterable, Iterator
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
@@ -48,22 +43,18 @@ PLACES_CATEGORY_PREFIXES = ("forest", "field", "mountain")
 PLACES_CATEGORY_EXACT = {"town", "street"}
 
 # General source families (WORKLOAD.md §2) for the hidden-subject pivot. Each
-# entry is (raw_subdir, prefix, split, kind). The ``prefix`` MUST match
+# entry is (raw_subdir, prefix, kind). The ``prefix`` MUST match
 # scripts/make_eval_pairs.py SOURCE_FAMILY so the eval builder can detect the
 # family. ``kind`` is "videos" (a tree of video files) or "frames" (per-clip
-# image-sequence folders, e.g. DAVIS / YouTube-VOS). Each dataset goes to
-# exactly one split — distinct datasets per split, so there is no train/eval
-# leakage — and every family is represented in both splits via different
-# datasets (e.g. human_action: ucf101->eval, kinetics+aist->train).
+# image-sequence folders, e.g. DAVIS). Each dataset is split WITHIN itself:
+# every EVAL_HOLDOUT_STRIDE-th clip (deterministic) goes to the eval split and
+# the rest to train, so both families appear in both splits with no shared clips.
 GENERAL_VIDEO_SOURCES = (
-    ("ucf101", "ucf101", "eval", "videos"),
-    ("davis", "davis", "eval", "frames"),
-    ("pexels", "pexels", "eval", "videos"),
-    ("kinetics", "kinetics", "train", "videos"),
-    ("aist", "aist", "train", "videos"),
-    ("ytvos", "ytvos", "train", "frames"),
-    ("pixabay", "pixabay", "train", "videos"),
+    ("ucf101", "ucf101", "videos"),   # human_action
+    ("aist", "aist", "videos"),       # human_action (dance)
+    ("davis", "davis", "frames"),     # animal_object_scene
 )
+EVAL_HOLDOUT_STRIDE = 8
 
 
 @dataclass
@@ -252,172 +243,10 @@ def _normalize_video_file(
         tmp_out.unlink(missing_ok=True)
 
 
-def _copy_stream_to_temp(stream: Any, suffix: str, directory: Path) -> Path:
-    directory.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(delete=False, suffix=suffix, dir=directory) as handle:
-        shutil.copyfileobj(stream, handle)
-        return Path(handle.name)
-
-
 def _limit_items(items: list[str], limit: int | None) -> list[str]:
     if limit is None:
         return items
     return items[: max(0, limit)]
-
-
-def _normalize_tar_videos(
-    tar_path: Path,
-    output_dir: Path,
-    *,
-    dataset: str,
-    prefix: str,
-    limit: int | None,
-    max_frames: int,
-    min_frames: int,
-    target_size: int,
-    fps: int,
-    overwrite: bool,
-    dry_run: bool,
-    fail_fast: bool,
-    state: RunState,
-) -> None:
-    if not tar_path.exists():
-        state.fail(dataset, str(tar_path), "raw archive missing", fail_fast)
-        return
-
-    with tarfile.open(tar_path, "r:*") as archive:
-        members = sorted(
-            m.name for m in archive.getmembers() if m.isfile() and Path(m.name).suffix.lower() in VIDEO_EXTS
-        )
-        members = _limit_items(members, limit)
-        limit_note = "all" if limit is None else str(limit)
-        print(f"{dataset}: normalizing {len(members)} video members (limit={limit_note})")
-        if dry_run:
-            for index, member in enumerate(tqdm(members, desc=dataset, unit="video")):
-                out = output_dir / f"{prefix}_{index:06d}_{_hash8(member)}.mp4"
-                state.record(dataset, member, out, "planned", "dry run")
-            return
-
-        staging_dir = output_dir / ".staging"
-        for index, member in enumerate(tqdm(members, desc=dataset, unit="video")):
-            out = output_dir / f"{prefix}_{index:06d}_{_hash8(member)}.mp4"
-            try:
-                fileobj = archive.extractfile(member)
-                if fileobj is None:
-                    state.fail(dataset, member, "could not extract member", fail_fast)
-                    continue
-                tmp_in = _copy_stream_to_temp(fileobj, Path(member).suffix or ".mp4", staging_dir)
-                try:
-                    status, reason, frames = _normalize_video_file(
-                        tmp_in,
-                        out,
-                        max_frames=max_frames,
-                        min_frames=min_frames,
-                        target_size=target_size,
-                        fps=fps,
-                        overwrite=overwrite,
-                        dry_run=False,
-                    )
-                finally:
-                    tmp_in.unlink(missing_ok=True)
-                state.record(dataset, member, out, status, reason, frames)
-                if status == "failed":
-                    state.fail(dataset, member, reason, fail_fast)
-            except Exception as exc:
-                state.fail(dataset, member, str(exc), fail_fast)
-        try:
-            staging_dir.rmdir()
-        except OSError:
-            pass
-
-
-def _read_hdtf_metadata(metadata_path: Path) -> set[str]:
-    if not metadata_path.exists():
-        return set()
-    names: set[str] = set()
-    with metadata_path.open("r", encoding="utf-8", newline="") as handle:
-        reader = csv.DictReader(handle)
-        for row in reader:
-            for value in row.values():
-                if not value:
-                    continue
-                value_path = Path(value)
-                if value_path.suffix.lower() in VIDEO_EXTS:
-                    names.add(value_path.name)
-                    names.add(str(value_path).replace("\\", "/"))
-    return names
-
-
-def _normalize_zip_videos(
-    zip_path: Path,
-    metadata_path: Path,
-    output_dir: Path,
-    *,
-    dataset: str,
-    prefix: str,
-    limit: int | None,
-    max_frames: int,
-    min_frames: int,
-    target_size: int,
-    fps: int,
-    overwrite: bool,
-    dry_run: bool,
-    fail_fast: bool,
-    state: RunState,
-) -> None:
-    if not zip_path.exists():
-        state.fail(dataset, str(zip_path), "raw archive missing", fail_fast)
-        return
-
-    metadata_names = _read_hdtf_metadata(metadata_path)
-    with zipfile.ZipFile(zip_path) as archive:
-        members = [
-            info.filename
-            for info in archive.infolist()
-            if not info.is_dir() and Path(info.filename).suffix.lower() in VIDEO_EXTS
-        ]
-        members = sorted(members)
-        if metadata_names:
-            preferred = [m for m in members if m in metadata_names or Path(m).name in metadata_names]
-            if preferred:
-                members = preferred
-        members = _limit_items(members, limit)
-        limit_note = "all" if limit is None else str(limit)
-        print(f"{dataset}: normalizing {len(members)} video members (limit={limit_note})")
-        if dry_run:
-            for index, member in enumerate(tqdm(members, desc=dataset, unit="video")):
-                out = output_dir / f"{prefix}_{index:06d}_{_hash8(member)}.mp4"
-                state.record(dataset, member, out, "planned", "dry run")
-            return
-
-        staging_dir = output_dir / ".staging"
-        for index, member in enumerate(tqdm(members, desc=dataset, unit="video")):
-            out = output_dir / f"{prefix}_{index:06d}_{_hash8(member)}.mp4"
-            try:
-                with archive.open(member) as fileobj:
-                    tmp_in = _copy_stream_to_temp(fileobj, Path(member).suffix or ".mp4", staging_dir)
-                try:
-                    status, reason, frames = _normalize_video_file(
-                        tmp_in,
-                        out,
-                        max_frames=max_frames,
-                        min_frames=min_frames,
-                        target_size=target_size,
-                        fps=fps,
-                        overwrite=overwrite,
-                        dry_run=False,
-                    )
-                finally:
-                    tmp_in.unlink(missing_ok=True)
-                state.record(dataset, member, out, status, reason, frames)
-                if status == "failed":
-                    state.fail(dataset, member, reason, fail_fast)
-            except Exception as exc:
-                state.fail(dataset, member, str(exc), fail_fast)
-        try:
-            staging_dir.rmdir()
-        except OSError:
-            pass
 
 
 def _image_bytes_from_value(value: Any) -> bytes | None:
@@ -659,11 +488,13 @@ def _normalize_demo_videos(args: argparse.Namespace, state: RunState) -> None:
 
 def _normalize_dir_videos(
     raw_dir: Path,
-    output_dir: Path,
+    train_dir: Path,
+    eval_dir: Path,
     *,
     dataset: str,
     prefix: str,
     limit: int | None,
+    eval_stride: int,
     max_frames: int,
     min_frames: int,
     target_size: int,
@@ -673,12 +504,13 @@ def _normalize_dir_videos(
     fail_fast: bool,
     state: RunState,
 ) -> None:
-    """Normalize a directory tree of video files into ``output_dir``.
+    """Normalize a directory tree of video files, split within-dataset.
 
-    Generic ingest for the general video source families (UCF101, Kinetics,
-    AIST++, Pexels, Pixabay, or any video-form dataset). Optional: if ``raw_dir``
-    is absent the source is skipped with a warning, so runs without that dataset
-    downloaded are unaffected.
+    Generic ingest for the general video source families (UCF101, AIST++, or any
+    video-form dataset). Every ``eval_stride``-th clip (deterministic order) goes
+    to ``eval_dir``, the rest to ``train_dir`` — both splits get the family with
+    no shared clips. Optional: if ``raw_dir`` is absent the source is skipped
+    with a warning, so runs without that dataset downloaded are unaffected.
     """
     if not raw_dir.exists():
         state.warn(f"{dataset}: raw dir missing ({raw_dir}); skipping")
@@ -688,11 +520,12 @@ def _normalize_dir_videos(
     rel_names = _limit_items([v.relative_to(raw_dir).as_posix() for v in videos], limit)
     selected = videos[: len(rel_names)]
     limit_note = "all" if limit is None else str(limit)
-    print(f"{dataset}: normalizing {len(selected)} video files (limit={limit_note})")
+    print(f"{dataset}: normalizing {len(selected)} video files (limit={limit_note}, eval every {eval_stride})")
 
     for index, video in enumerate(tqdm(selected, desc=dataset, unit="video")):
         rel = video.relative_to(raw_dir).as_posix()
-        out = output_dir / f"{prefix}_{index:06d}_{_hash8(rel)}.mp4"
+        out_dir = eval_dir if index % eval_stride == 0 else train_dir
+        out = out_dir / f"{prefix}_{index:06d}_{_hash8(rel)}.mp4"
         try:
             status, reason, frames = _normalize_video_file(
                 video,
@@ -713,11 +546,13 @@ def _normalize_dir_videos(
 
 def _normalize_frame_folders(
     raw_dir: Path,
-    output_dir: Path,
+    train_dir: Path,
+    eval_dir: Path,
     *,
     dataset: str,
     prefix: str,
     limit: int | None,
+    eval_stride: int,
     max_frames: int,
     min_frames: int,
     target_size: int,
@@ -727,12 +562,13 @@ def _normalize_frame_folders(
     fail_fast: bool,
     state: RunState,
 ) -> None:
-    """Assemble per-clip image-sequence folders (DAVIS, YouTube-VOS) into videos.
+    """Assemble per-clip image-sequence folders (e.g. DAVIS) into videos.
 
     Each directory that directly contains image frames becomes one clip. Frames
     are read at ``target_size``, written to a temp mp4, then run through the same
-    normalize/probe path as every other source. Optional: skipped with a warning
-    if ``raw_dir`` is absent.
+    normalize/probe path as every other source. Every ``eval_stride``-th clip
+    goes to ``eval_dir``, the rest to ``train_dir``. Optional: skipped with a
+    warning if ``raw_dir`` is absent.
     """
     if not raw_dir.exists():
         state.warn(f"{dataset}: raw dir missing ({raw_dir}); skipping")
@@ -744,12 +580,13 @@ def _normalize_frame_folders(
     rel_names = _limit_items([d.relative_to(raw_dir).as_posix() for d in clip_dirs], limit)
     selected = clip_dirs[: len(rel_names)]
     limit_note = "all" if limit is None else str(limit)
-    print(f"{dataset}: assembling {len(selected)} frame-folder clips (limit={limit_note})")
+    print(f"{dataset}: assembling {len(selected)} frame-folder clips (limit={limit_note}, eval every {eval_stride})")
 
-    staging_dir = output_dir / ".staging"
+    staging_dir = train_dir / ".staging"
     for index, clip_dir in enumerate(tqdm(selected, desc=dataset, unit="clip")):
         rel = clip_dir.relative_to(raw_dir).as_posix()
-        out = output_dir / f"{prefix}_{index:06d}_{_hash8(rel)}.mp4"
+        out_dir = eval_dir if index % eval_stride == 0 else train_dir
+        out = out_dir / f"{prefix}_{index:06d}_{_hash8(rel)}.mp4"
         images = sorted(
             p for p in clip_dir.iterdir() if p.is_file() and p.suffix.lower() in IMAGE_EXTS
         )
@@ -796,19 +633,24 @@ def _normalize_frame_folders(
 
 
 def _normalize_general_sources(args: argparse.Namespace, state: RunState) -> None:
-    """Ingest the general source families (WORKLOAD.md §2) per GENERAL_VIDEO_SOURCES."""
-    for subdir, prefix, split, kind in GENERAL_VIDEO_SOURCES:
-        out_dir = args.source_videos_dir / split
-        limit = args.max_eval_videos if split == "eval" else args.max_train_videos
-        frames = args.eval_frames if split == "eval" else args.train_frames
+    """Ingest the general source families (WORKLOAD.md §2) per GENERAL_VIDEO_SOURCES.
+
+    Each dataset is split within itself (every EVAL_HOLDOUT_STRIDE-th clip -> eval,
+    rest -> train) so both families land in both splits with no shared clips.
+    """
+    train_dir = args.source_videos_dir / "train"
+    eval_dir = args.source_videos_dir / "eval"
+    for subdir, prefix, kind in GENERAL_VIDEO_SOURCES:
         handler = _normalize_frame_folders if kind == "frames" else _normalize_dir_videos
         handler(
             args.raw_root / subdir,
-            out_dir,
+            train_dir,
+            eval_dir,
             dataset=subdir,
             prefix=prefix,
-            limit=limit,
-            max_frames=frames,
+            limit=args.max_train_videos,
+            eval_stride=EVAL_HOLDOUT_STRIDE,
+            max_frames=args.train_frames,
             min_frames=args.min_frames,
             target_size=args.target_size,
             fps=args.fps,
@@ -889,9 +731,9 @@ def _write_manifest(args: argparse.Namespace, state: RunState, counts: dict[str,
         "created_at": datetime.now(timezone.utc).isoformat(),
         "args": state.args,
         "raw_inputs": {
-            "celebv_hq": str(args.raw_root / "celebv-hq" / "videos.tar"),
-            "hdtf_zip": str(args.raw_root / "hdtf" / "videos.zip"),
-            "hdtf_metadata": str(args.raw_root / "hdtf" / "metadata.csv"),
+            "ucf101": str(args.raw_root / "ucf101"),
+            "aist": str(args.raw_root / "aist"),
+            "davis": str(args.raw_root / "davis"),
             "places365_parquet_count": len(list((args.raw_root / "places365-256").rglob("*.parquet"))),
             "laion_parquet_count": len(list((args.raw_root / "laion-aes-475").rglob("*.parquet"))),
         },
@@ -961,37 +803,8 @@ def main() -> None:
         return
 
     if not args.skip_videos:
-        _normalize_tar_videos(
-            args.raw_root / "celebv-hq" / "videos.tar",
-            args.source_videos_dir / "train",
-            dataset="celebv-hq",
-            prefix="celebv_hq",
-            limit=args.max_train_videos,
-            max_frames=args.train_frames,
-            min_frames=args.min_frames,
-            target_size=args.target_size,
-            fps=args.fps,
-            overwrite=args.overwrite,
-            dry_run=args.dry_run,
-            fail_fast=args.fail_fast,
-            state=state,
-        )
-        _normalize_zip_videos(
-            args.raw_root / "hdtf" / "videos.zip",
-            args.raw_root / "hdtf" / "metadata.csv",
-            args.source_videos_dir / "eval",
-            dataset="hdtf",
-            prefix="hdtf",
-            limit=args.max_eval_videos,
-            max_frames=args.eval_frames,
-            min_frames=args.min_frames,
-            target_size=args.target_size,
-            fps=args.fps,
-            overwrite=args.overwrite,
-            dry_run=args.dry_run,
-            fail_fast=args.fail_fast,
-            state=state,
-        )
+        # Source videos come from the general families (UCF101 / AIST++ / DAVIS)
+        # via _normalize_general_sources; faces are intentionally not ingested.
         _normalize_demo_videos(args, state)
         if not args.skip_extra_sources:
             _normalize_general_sources(args, state)
@@ -1042,9 +855,10 @@ def main() -> None:
 
 
 def _dry_run_counts(state: RunState) -> dict[str, int]:
+    gen = {"ucf101", "aist", "davis"}
     return {
-        "train_videos": sum(1 for r in state.records if r.dataset == "celebv-hq"),
-        "eval_videos": sum(1 for r in state.records if r.dataset == "hdtf"),
+        "train_videos": sum(1 for r in state.records if r.dataset in gen and "/train/" in str(r.output)),
+        "eval_videos": sum(1 for r in state.records if r.dataset in gen and "/eval/" in str(r.output)),
         "demo_videos": sum(1 for r in state.records if r.dataset == "demo"),
         "references": sum(1 for r in state.records if r.dataset in {"places365", "laion-aes-475"}),
     }

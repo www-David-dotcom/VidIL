@@ -151,12 +151,10 @@ Here \(D\) is a detector used to recover hidden structure from the generated ima
   \item \href{https://github.com/openai/CLIP}{CLIP} and \href{https://github.com/facebookresearch/dinov2}{DINOv2}: reference similarity and perceptual evaluation.
 \end{itemize}
 
-\textbf{Datasets.} Our source pool is deliberately general; faces are one subset rather than the focus.
+\textbf{Datasets.} Our source pool is deliberately general --- whole-body human motion and animal/object/scene video, not faces.
 \begin{itemize}
-  \item \textbf{Human action / sports / dance:} \href{https://www.crcv.ucf.edu/data/UCF101.php}{UCF101}, \href{https://github.com/cvdfoundation/kinetics-dataset}{Kinetics} (subset), and \href{https://google.github.io/aistplusplus_dataset/}{AIST++} --- whole-body motion closest to the canonical basketball example.
-  \item \textbf{Animal / object / scene video:} \href{https://davischallenge.org/}{DAVIS} and \href{https://youtube-vos.org/}{YouTube-VOS} --- clean subject masks for animals, objects, and scenes.
-  \item \textbf{Curated stock (multi-subject, license-clean):} \href{https://www.pexels.com/}{Pexels} and \href{https://pixabay.com/}{Pixabay} --- hand-pickable clips with people plus animals and distinctive backgrounds.
-  \item \textbf{Optional face subset:} \href{https://celebv-hq.github.io/}{CelebV-HQ} and \href{https://github.com/MRzzm/HDTF}{HDTF} --- talking-head clips where the optional landmark cue adds fidelity.
+  \item \textbf{Human action / dance:} \href{https://www.crcv.ucf.edu/data/UCF101.php}{UCF101} and \href{https://google.github.io/aistplusplus_dataset/}{AIST++} --- whole-body motion closest to the canonical basketball example.
+  \item \textbf{Animal / object / scene video:} \href{https://davischallenge.org/}{DAVIS} --- clean subject masks for animals, objects, and scenes.
   \item \textbf{Reference images:} \href{http://places2.csail.mit.edu/}{Places365}, \href{https://laion.ai/blog/laion-aesthetics/}{LAION-Aesthetics}, \href{https://ade20k.csail.mit.edu/}{ADE20K}, and \href{https://github.com/nightrome/cocostuff}{COCO-Stuff}.
   \item Team-recorded videos and royalty-free reference images for reliable, ethical demos.
 \end{itemize}

@@ -1,0 +1,207 @@
+\documentclass[11pt]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage{graphicx}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{enumitem}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=blue,
+  urlcolor=blue,
+  citecolor=blue
+}
+
+\setlist[itemize]{leftmargin=1.4em}
+\setlist[enumerate]{leftmargin=1.7em}
+\renewcommand{\arraystretch}{1.18}
+
+\title{\textbf{Temporal Hidden-Subject Illusion}\\[0.35em]
+  \large Video-Conditioned, Reference-Guided Hidden-Image Generation}
+\author{Shi Boxiang, Li Yikang, Wang Yanmohan}
+\date{May 20, 2026}
+
+\begin{document}
+\maketitle
+
+
+\section{Motivation}
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=50mm, height=100mm]{assets/cxk-dog.jpeg}
+  \caption{A Dalmatian frame that secretly encodes Cai Xukun's basketball pose ---
+    our canonical \emph{person-to-animal} example of a hidden-subject video.}
+\end{figure}
+Optical illusions expose the gap between low-level visual signals and high-level perception. Recent diffusion-based illusion systems such as Visual Anagrams, Diffusion Illusions, Factorized Diffusion, PTDiffusion, and LookingGlass demonstrate that pretrained generative models can synthesize images with multiple perceptual interpretations. However, most current illusion generation methods are image-level. Our project targets a less explored setting: \textbf{video-conditioned hidden-image illusion generation}.
+
+Given a short source video of essentially \emph{any} subject --- a person in motion, an animal, or a multi-subject scene --- and a reference image such as a town, forest, dotted dog, or landscape, the system should generate a video where every frame looks like the reference domain while implicitly preserving the source subject's pose, silhouette, and motion trajectory. The canonical example is a clip of Cai Xukun playing basketball rendered as a Dalmatian whose play-bow-to-leap motion silhouettes his basketball moves; the same machinery applies to a walking figure hidden in a forest, a handshake hidden in a bowl of fruit, or a running dog hidden in a coral reef. This is a natural multimodal learning problem because it combines video motion, image reference conditioning, optional text prompting, structural visual cues, diffusion generation, and temporal consistency. We treat faces as one special case --- handled by an optional landmark cue --- rather than as the definition of the task.
+
+\section{Problem Statement}
+
+\subsection{Input}
+
+The system receives:
+
+\begin{enumerate}
+  \item A short source video \(V = \{x_1, x_2, ..., x_T\}\), where each frame \(x_t\) contains one or more salient subjects (a person, an animal, an object) and, optionally, distinctive background structure (a skyline, a fountain, a passing car). Faces are supported but not required.
+  \item A reference image \(R\), such as a town, forest, dotted dog, stone wall, flower field, or other visually rich domain.
+  \item Optional text prompt \(P\), such as ``a panoramic town landscape'' or ``a dotted dog illustration''.
+  \item A hiddenness control parameter \(\alpha\), where low \(\alpha\) makes the hidden subject subtle and high \(\alpha\) makes it more recognizable.
+\end{enumerate}
+
+\subsection{Output Expectations}
+
+The output is a video \(\hat{V} = \{\hat{y}_1, \hat{y}_2, ..., \hat{y}_T\}\) satisfying:
+
+\begin{itemize}
+  \item \textbf{Reference-domain appearance:} each frame should look like it belongs to the reference image domain --- a standalone observer of any single frame should describe it as the reference subject (``a Dalmatian playing''), not as a contorted shape.
+  \item \textbf{Hidden subject structure:} each frame should reveal the source subject's pose, silhouette, and position when viewed globally, blurred, downsampled, or from a distance.
+  \item \textbf{Temporal consistency:} consecutive frames should avoid heavy flicker and depict \emph{one} continuous subject, not a freshly resampled one each frame.
+  \item \textbf{Controllable subtlety:} users should be able to trade off reference realism against hidden-subject recognizability.
+  \item \textbf{Short-video feasibility:} the expected demo target is 5--10 seconds at 512--768 px resolution.
+\end{itemize}
+
+These reduce to two coupled constraints that must both hold at every frame: \emph{per-frame domain coherence} (each frame reads as the reference domain) and \emph{cross-frame silhouette correspondence} (the subject's low-frequency silhouette tracks the source). The trick the model must find is, among all plausible reference-domain configurations, the one whose blurred silhouette matches the source subject at that instant.
+
+\subsection{Formal Objective}
+
+Let \(S(x_t)\) be the hidden structure extracted from frame \(x_t\), such as a subject mask, silhouette, Canny edges, depth, or optional landmarks. Let \(E_R(R)\) be a reference embedding from CLIP, DINOv2, or IP-Adapter. Let \(F_{t \to t+1}\) be optical flow between neighboring frames. We want:
+
+\[
+\hat{y}_t = G(S(x_t), E_R(R), P, \alpha)
+\]
+
+and approximately optimize:
+
+\[
+\mathcal{L} =
+\lambda_{struct}\mathcal{L}_{struct}(D(\hat{y}_t), S(x_t))
++ \lambda_{ref}\mathcal{L}_{ref}(E(\hat{y}_t), E_R(R))
++ \lambda_{temp}\mathcal{L}_{temp}(\hat{y}_{t+1}, W(\hat{y}_t, F_{t \to t+1}))
++ \lambda_{qual}\mathcal{L}_{quality}.
+\]
+
+Here \(D\) is a detector used to recover hidden structure from the generated image, \(E\) is a visual encoder, and \(W\) is optical-flow warping. In practice, we use pretrained models and implement this objective through conditioning, keyframe propagation, and optional latent/frame refinement.
+
+\section{Related Current Work}
+
+\subsection{Illusion and Hidden-Image Generation}
+
+\begin{itemize}
+  \item \href{https://arxiv.org/abs/2311.17919}{Visual Anagrams} and its \href{https://github.com/dangeng/visual_anagrams}{GitHub repo}: multi-view optical illusions with diffusion models.
+  \item \href{https://arxiv.org/abs/2312.03817}{Diffusion Illusions}: hides images in plain sight using diffusion-based optimization.
+  \item \href{https://arxiv.org/abs/2404.11615}{Factorized Diffusion}: creates perceptual illusions by decomposing noise into perceptual components.
+  \item \href{https://arxiv.org/abs/2503.06186}{PTDiffusion}: training-free optical-illusion hidden pictures using phase-transferred diffusion. We cite it as conceptual inspiration; our generator (Section~4.3) is a ControlNet/IP-Adapter pipeline rather than a literal reimplementation of phase transfer.
+  \item \href{https://arxiv.org/abs/2504.08902}{LookingGlass} and \href{https://studios.disneyresearch.com/2025/06/09/lookingglass-generative-anamorphoses-via-laplacian-pyramid-warping/}{Disney Research page}: generative anamorphoses via Laplacian pyramid warping.
+  \item \href{https://arxiv.org/abs/2604.06989}{Generative Phomosaic} and \href{https://robot0321.github.io/GenerativePhotomosaic/index.html}{project page}: structure-aligned personalized diffusion for generative photomosaics.
+  \item \href{https://huggingface.co/monster-labs/control_v1p_sd15_qrcode_monster}{QR Code Monster ControlNet}: practical hidden-structure ControlNet checkpoint, our primary mechanism for hiding low-frequency structure.
+  \item \href{https://www.nga.gov/exhibitions/arcimboldo-1526-1593-nature-and-fantasy}{Arcimboldo portraits}: art-historical precedent for portraits composed from objects.
+\end{itemize}
+
+\subsection{Controlled Image Diffusion}
+
+\begin{itemize}
+  \item \href{https://arxiv.org/abs/2302.05543}{ControlNet}, \href{https://github.com/lllyasviel/ControlNet}{GitHub}: spatial control over pretrained diffusion models.
+  \item \href{https://arxiv.org/abs/2308.06721}{IP-Adapter}, \href{https://github.com/tencent-ailab/IP-Adapter}{GitHub}, \href{https://huggingface.co/h94/IP-Adapter}{Hugging Face}: image-prompt conditioning.
+  \item \href{https://arxiv.org/abs/2302.08453}{T2I-Adapter}, \href{https://github.com/TencentARC/T2I-Adapter}{GitHub}: lightweight controllable generation adapters.
+  \item \href{https://arxiv.org/abs/2301.07093}{GLIGEN}, \href{https://github.com/gligen/GLIGEN}{GitHub}: grounded generation with layout/region control.
+  \item \href{https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0}{Stable Diffusion XL}: strong base image generator.
+  \item \href{https://huggingface.co/runwayml/stable-diffusion-v1-5}{Stable Diffusion 1.5}: practical fallback with broad ControlNet/IP-Adapter support.
+  \item \href{https://huggingface.co/lllyasviel/control_v11p_sd15_canny}{ControlNet Canny SD1.5}, \href{https://huggingface.co/lllyasviel/sd-controlnet-depth}{ControlNet Depth SD1.5}, \href{https://huggingface.co/lllyasviel/control_v11p_sd15_openpose}{ControlNet OpenPose SD1.5}.
+\end{itemize}
+
+\subsection{Temporally Consistent Video Editing}
+
+\begin{itemize}
+  \item \href{https://arxiv.org/abs/2306.07954}{Rerender A Video}, \href{https://github.com/williamyang1991/Rerender_A_Video}{GitHub}: keyframe translation and temporal-aware blending.
+  \item \href{https://arxiv.org/abs/2307.10373}{TokenFlow}, \href{https://github.com/omerbt/TokenFlow}{GitHub}: consistent diffusion features across video frames.
+  \item \href{https://arxiv.org/abs/2303.13439}{Text2Video-Zero}, \href{https://github.com/Picsart-AI-Research/Text2Video-Zero}{GitHub}: zero-shot text-to-video from image diffusion models.
+  \item \href{https://github.com/ChenyangQiQi/FateZero}{FateZero}: zero-shot text-based video editing.
+  \item \href{https://github.com/dvlab-research/Video-P2P}{Video-P2P}: prompt-to-prompt style control for videos.
+  \item \href{https://github.com/showlab/Tune-A-Video}{Tune-A-Video}: one-shot tuning for text-to-video generation.
+  \item \href{https://github.com/baaivision/vid2vid-zero}{vid2vid-zero}: zero-shot video editing with image diffusion.
+  \item \href{https://arxiv.org/abs/2302.01329}{Dreamix}, \href{https://dreamix-video-editing.github.io/}{project page}: text-guided video editing with video diffusion.
+  \item \href{https://arxiv.org/abs/2403.14468}{AnyV2V}, \href{https://github.com/TIGER-AI-Lab/AnyV2V}{GitHub}: tuning-free video-to-video editing via first-frame editing and temporal feature injection.
+  \item \href{https://arxiv.org/abs/2308.09592}{StableVideo}, \href{https://github.com/rese1f/StableVideo}{GitHub}: consistency-aware diffusion video editing.
+  \item \href{https://arxiv.org/abs/2311.14343}{Synchronized Multi-Frame Diffusion for Video Stylization}: joint multi-frame denoising for consistent stylization.
+  \item \href{https://github.com/jamriska/ebsynth}{EbSynth}: example-based keyframe propagation for video stylization.
+\end{itemize}
+
+\subsection{Classical and Neural Style Transfer Baselines}
+
+\begin{itemize}
+  \item \href{https://arxiv.org/abs/1508.06576}{A Neural Algorithm of Artistic Style}: foundational neural style transfer.
+  \item \href{https://arxiv.org/abs/1604.08610}{Artistic Style Transfer for Videos}, \href{https://github.com/manuelruder/artistic-videos}{GitHub}: optical-flow temporal constraints for video style transfer.
+  \item \href{https://github.com/manuelruder/fast-artistic-videos}{Fast Artistic Videos}: fast temporally consistent style transfer.
+  \item \href{https://arxiv.org/abs/1703.06868}{AdaIN}, \href{https://github.com/xunhuang1995/AdaIN-style}{GitHub}: arbitrary style transfer baseline.
+\end{itemize}
+
+\subsection{Tools, Models, and Datasets}
+
+\textbf{Tools and models.}
+\begin{itemize}
+  \item \href{https://github.com/facebookresearch/sam2}{SAM 2} and \href{https://github.com/IDEA-Research/GroundingDINO}{Grounding DINO}: open-vocabulary detection and video-aware mask tracking for a general subject silhouette (person, animal, or object).
+  \item \href{https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker}{MediaPipe Face Landmarker}: dense face landmarks, used only as an optional cue when a face is detected.
+  \item \href{https://github.com/princeton-vl/RAFT}{RAFT}: optical flow for warping and flicker measurement.
+  \item \href{https://github.com/isl-org/MiDaS}{MiDaS} / DPT: monocular depth maps.
+  \item \href{https://github.com/openai/CLIP}{CLIP} and \href{https://github.com/facebookresearch/dinov2}{DINOv2}: reference similarity and perceptual evaluation.
+\end{itemize}
+
+\textbf{Datasets.} Our source pool is deliberately general; faces are one subset rather than the focus.
+\begin{itemize}
+  \item \textbf{Human action / sports / dance:} \href{https://www.crcv.ucf.edu/data/UCF101.php}{UCF101}, \href{https://github.com/cvdfoundation/kinetics-dataset}{Kinetics} (subset), and \href{https://google.github.io/aistplusplus_dataset/}{AIST++} --- whole-body motion closest to the canonical basketball example.
+  \item \textbf{Animal / object / scene video:} \href{https://davischallenge.org/}{DAVIS} and \href{https://youtube-vos.org/}{YouTube-VOS} --- clean subject masks for animals, objects, and scenes.
+  \item \textbf{Curated stock (multi-subject, license-clean):} \href{https://www.pexels.com/}{Pexels} and \href{https://pixabay.com/}{Pixabay} --- hand-pickable clips with people plus animals and distinctive backgrounds.
+  \item \textbf{Optional face subset:} \href{https://celebv-hq.github.io/}{CelebV-HQ} and \href{https://github.com/MRzzm/HDTF}{HDTF} --- talking-head clips where the optional landmark cue adds fidelity.
+  \item \textbf{Reference images:} \href{http://places2.csail.mit.edu/}{Places365}, \href{https://laion.ai/blog/laion-aesthetics/}{LAION-Aesthetics}, \href{https://ade20k.csail.mit.edu/}{ADE20K}, and \href{https://github.com/nightrome/cocostuff}{COCO-Stuff}.
+  \item Team-recorded videos and royalty-free reference images for reliable, ethical demos.
+\end{itemize}
+
+\section{Proposed Model Architecture}
+
+
+\subsection{Overview}
+
+The proposed system is a hybrid pipeline built from pretrained multimodal models: a \emph{training-free teacher} (a complete result on its own) and a \emph{trained student} adapter distilled from the teacher. We avoid training a full video diffusion model from scratch. The architecture combines source video structure extraction, reference image encoding, controlled hidden-illusion diffusion, temporal propagation, and evaluation.
+
+\subsection{Module A: Source Video Structure Extraction}
+
+For each input frame \(x_t\), we compute a fixed-schema, content-agnostic structure stack with five channels: (1) a \emph{general subject mask} from SAM 2 seeded by Grounding DINO open-vocabulary detection (prompts \texttt{person . animal . prominent object}); (2) Canny/HED edges, which also capture background structure; (3) MiDaS/DPT depth; (4) a blurred low-frequency luminance map, the channel most responsible for the ``squint and see the source'' effect; and (5) an \emph{optional} face-landmark heatmap that is populated only when a face is detected at high confidence and is all-zeros otherwise, so the schema is well defined on non-face clips (a running dog, a landscape). We ablate which channels give the strongest illusion; for non-face subjects the silhouette and low-frequency channels carry the structure.
+
+\subsection{Module B: Reference Image Encoder}
+
+The reference image \(R\) is encoded by IP-Adapter for image-prompt conditioning and by CLIP/DINOv2 for evaluation. Optionally, Grounding DINO and SAM can identify reference-image regions such as windows, roads, sky, trees, or dog spots. The basic version uses only IP-Adapter; the extended version uses object-aware prompts and masks.
+
+\subsection{Module C: Hidden-Illusion Diffusion Generator}
+
+For frame \(t\), the generator receives text prompt \(P\), reference image embedding \(E_R(R)\), structure map \(S(x_t)\), hiddenness control \(\alpha\), and optional previous-frame latent/keyframe information. The implementation uses Stable Diffusion 1.5 with IP-Adapter for the reference branch and ControlNet for structure. Our primary hidden-structure mechanism routes the low-frequency luminance channel through the \href{https://huggingface.co/monster-labs/control_v1p_sd15_qrcode_monster}{QR-Monster} ControlNet --- which is purpose-trained to embed structure into natural images --- alongside softedge and depth ControlNets for general subjects.
+
+The hiddenness parameter can be implemented by changing ControlNet scale, denoising strength, control-map contrast, low-frequency structure strength, or latent blending. The main baselines are independent frame generation, keyframe-only generation, and our temporal hidden-illusion generation.
+
+\subsection{Module D: Temporal Consistency}
+
+We implement a practical temporal module inspired by Rerender A Video:
+
+\begin{enumerate}
+  \item Select keyframes at interval \(K\), such as every 4--8 frames.
+  \item Generate high-quality illusion keyframes with a shared seed.
+  \item Estimate optical flow between source frames using RAFT.
+  \item Warp generated keyframes to intermediate frames.
+  \item Blend warped frames with lower-strength, domain-consistent diffusion refinements.
+  \item Apply temporal smoothing in color, latent, or perceptual space.
+\end{enumerate}
+
+The trained student instead learns a single-pass motion-aware adapter (a ControlNet-style conditioner over an AnimateDiff backbone) that reproduces the teacher's behaviour in one pipeline call. If time allows, we will test TokenFlow-like feature propagation, but keyframes plus optical flow is the minimum viable temporal approach.
+
+\subsection{Module E: Evaluation}
+
+We evaluate hidden-structure similarity, reference similarity, temporal flicker, ablations, and a small human study. Because the source content is general, the structure metric adapts to the clip: whole-body pose error when a person is detected, face-landmark error when only a face is present, and silhouette-IoU or centroid distance otherwise; silhouette IoU is the primary content-agnostic structure metric. Reference similarity uses CLIP/DINOv2. Flicker compares \(\hat{y}_{t+1}\) with flow-warped \(\hat{y}_t\). The human study asks viewers whether each output looks like the reference domain and whether they can see the hidden source subject.
+
+
+
+
+\end{document}

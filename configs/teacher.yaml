@@ -25,6 +25,7 @@ ptdiffusion:
 temporal:
   keyframe_interval: 8
   flow_model: "raft_large"
+  flow_batch_size: 16
   refine_strength: 0.20        # SD 1.5 img2img denoising strength on warped intermediates
   smoothing_window: 3          # frames
 
@@ -34,6 +35,9 @@ generation:
   seed: 42
   n_inference_steps: 50
   guidance_scale: 7.5
+
+structure:
+  depth_batch_size: 8
 
 device: "cuda"
 dtype: "fp16"

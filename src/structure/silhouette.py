@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import tempfile
 from collections.abc import Callable
+from inspect import signature
 from pathlib import Path
 
 import torch
@@ -92,13 +93,19 @@ def _grounding_dino_boxes(frame_rgb_uint8, prompts: list[str], device: torch.dev
         outputs, inputs = run_grounding_dino(torch.device("cpu"))
 
     H, W = frame_rgb_uint8.shape[0], frame_rgb_uint8.shape[1]
-    results = processor.post_process_grounded_object_detection(
-        outputs,
-        inputs.input_ids,
-        threshold=0.4,
-        text_threshold=0.3,
-        target_sizes=[(H, W)],
+    postprocess_kwargs = {
+        "outputs": outputs,
+        "input_ids": inputs.input_ids,
+        "text_threshold": 0.3,
+        "target_sizes": [(H, W)],
+    }
+    threshold_name = (
+        "box_threshold"
+        if "box_threshold" in signature(processor.post_process_grounded_object_detection).parameters
+        else "threshold"
     )
+    postprocess_kwargs[threshold_name] = 0.4
+    results = processor.post_process_grounded_object_detection(**postprocess_kwargs)
     boxes = results[0]["boxes"].detach().cpu()
     if log:
         log(f"silhouette: Grounding DINO found {boxes.shape[0]} boxes")

@@ -12,6 +12,7 @@ SHARD_INDEX="${SHARD_INDEX:-0}"
 TOTAL_SHARDS="${TOTAL_SHARDS:-48}"
 OUTPUT_DIR="${OUTPUT_DIR:-data/training_triplets}"
 CONFIG="${CONFIG:-configs/teacher.yaml}"
+export TOKENIZERS_PARALLELISM="${TOKENIZERS_PARALLELISM:-false}"
 
 uv run python -m src.teacher.data_factory \
     --shard-index "$SHARD_INDEX" \

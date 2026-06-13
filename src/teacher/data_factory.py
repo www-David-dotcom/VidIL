@@ -25,6 +25,8 @@ from collections.abc import Callable
 from itertools import product
 from pathlib import Path
 
+os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
+
 import torch
 import yaml
 from tqdm import tqdm
@@ -196,9 +198,15 @@ def run_shard(
     cfg = _load_yaml(config_path)
     resolution = int(cfg.get("generation", {}).get("resolution", 512))
     flow_model = str(cfg.get("temporal", {}).get("flow_model", "raft_large"))
+    flow_batch_size = int(cfg.get("temporal", {}).get("flow_batch_size", 16))
+    depth_batch_size = int(cfg.get("structure", {}).get("depth_batch_size", 8))
     device = str(cfg.get("device", "cuda"))
     print(f"[data_factory] starting shard_index={shard_index}, total_shards={total_shards}", flush=True)
-    print(f"[data_factory] config={config_path}; resolution={resolution}; flow_model={flow_model}; requested_device={device}", flush=True)
+    print(
+        f"[data_factory] config={config_path}; resolution={resolution}; flow_model={flow_model}; "
+        f"flow_batch_size={flow_batch_size}; depth_batch_size={depth_batch_size}; requested_device={device}",
+        flush=True,
+    )
     print(f"[data_factory] {_cuda_summary()}", flush=True)
     if device.startswith("cuda") and not torch.cuda.is_available():
         raise RuntimeError(
@@ -238,7 +246,14 @@ def run_shard(
                 sample_start = _log_stage(shard_index, clip_id, "start")
                 _log_stage(shard_index, clip_id, f"source={clip}; reference={reference}; alpha={alpha}")
                 stage_start = _log_stage(shard_index, clip_id, "building structure stack")
-                structure = build_structure_stack(clip, resolution=resolution, device=device, log=sample_log)
+                structure = build_structure_stack(
+                    clip,
+                    resolution=resolution,
+                    device=device,
+                    log=sample_log,
+                    max_frames=TRIPLET_FRAMES,
+                    depth_batch_size=depth_batch_size,
+                )
                 stage_start = _log_stage(shard_index, clip_id, "structure stack done", stage_start)
 
                 stage_start = _log_stage(shard_index, clip_id, "reading source frames")
@@ -247,7 +262,7 @@ def run_shard(
                 stage_start = _log_stage(shard_index, clip_id, "source frames done", stage_start)
 
                 stage_start = _log_stage(shard_index, clip_id, f"estimating flow ({flow_model})")
-                flow = estimate_flow(source_frames, model=flow_model, device=device)
+                flow = estimate_flow(source_frames, model=flow_model, device=device, batch_size=flow_batch_size)
                 assert_flow_tensor(flow, n_frames=structure.shape[0])
                 stage_start = _log_stage(shard_index, clip_id, "flow done", stage_start)
 
@@ -259,6 +274,7 @@ def run_shard(
                     alpha,
                     full_target_path,
                     config_path=config_path,
+                    max_frames=TRIPLET_FRAMES,
                 )
                 stage_start = _log_stage(shard_index, clip_id, "teacher done", stage_start)
 

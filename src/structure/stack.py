@@ -36,6 +36,8 @@ def build_structure_stack(
     resolution: int = 512,
     device: str = "cuda",
     log: Callable[[str], None] | None = None,
+    max_frames: int | None = None,
+    depth_batch_size: int = 8,
 ) -> torch.Tensor:
     """Build the canonical structure tensor for a clip.
 
@@ -53,6 +55,12 @@ def build_structure_stack(
     if log:
         log(f"structure: resolved device={dev}; decoding video at {resolution}x{resolution}")
     frames = read_video_frames(video_path, resolution)  # (T, 3, H, W)
+    if max_frames is not None:
+        if max_frames <= 0:
+            raise ValueError(f"max_frames must be positive; got {max_frames}")
+        if log:
+            log(f"structure: limiting decoded frames to first {max_frames}; before={frames.shape[0]}")
+        frames = frames[:max_frames].contiguous()
     if log:
         log(f"structure: decoded frames shape={tuple(frames.shape)} dtype={frames.dtype}")
 
@@ -70,7 +78,7 @@ def build_structure_stack(
 
     if log:
         log("structure: channel 2 depth start (DPT/MiDaS)")
-    depth = depth_from_frames(frames, device=dev, log=log)
+    depth = depth_from_frames(frames, device=dev, log=log, batch_size=depth_batch_size)
     if log:
         log(f"structure: channel 2 depth done shape={tuple(depth.shape)}")
 

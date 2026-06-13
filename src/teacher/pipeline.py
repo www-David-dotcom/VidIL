@@ -57,6 +57,7 @@ def run_teacher(
     output_path: Path,
     seed: int = 42,
     config_path: Path | None = None,
+    max_frames: int | None = None,
 ) -> OutputSidecar:
     """Run the teacher pipeline on one (source, reference) pair.
 
@@ -67,12 +68,27 @@ def run_teacher(
     fps = int(cfg["generation"]["fps"])
     base_interval = int(cfg["temporal"]["keyframe_interval"])
     refine_strength = float(cfg["temporal"]["refine_strength"])
+    flow_model = str(cfg.get("temporal", {}).get("flow_model", "raft_large"))
+    flow_batch_size = int(cfg.get("temporal", {}).get("flow_batch_size", 16))
+    depth_batch_size = int(cfg.get("structure", {}).get("depth_batch_size", 8))
+    device = str(cfg.get("device", "cuda"))
+    config_max_frames = cfg.get("teacher", {}).get("max_frames")
+    if max_frames is None and config_max_frames is not None:
+        max_frames = int(config_max_frames)
 
     started = time.time()
 
-    structure = build_structure_stack(source_video, resolution=resolution)  # (T, 5, H, W)
-    frames = read_video_frames(source_video, resolution)                    # (T, 3, H, W)
-    flow = estimate_flow(frames)                                            # (T-1, 2, H, W)
+    structure = build_structure_stack(
+        source_video,
+        resolution=resolution,
+        device=device,
+        max_frames=max_frames,
+        depth_batch_size=depth_batch_size,
+    )  # (T, 5, H, W)
+    frames = read_video_frames(source_video, resolution)
+    if max_frames is not None:
+        frames = frames[:max_frames].contiguous()
+    flow = estimate_flow(frames, model=flow_model, device=device, batch_size=flow_batch_size)  # (T-1, 2, H, W)
     keyframes = select_keyframe_indices(flow, base_interval)
     reference = read_image(reference_image)
 

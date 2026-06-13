@@ -88,12 +88,20 @@ bash scripts/download_data.sh
 ln -sfn "$DATA_DIR/raw" data/raw
 ```
 
+AIST++ videos are downloaded from the current AIST Dance Video Database URL list. The script prints the terms page; review it before downloading. By default it fetches the first 200 refined 2 Mbps videos for a manageable cluster run. Override with:
+
+```bash
+AIST_MAX_VIDEOS=500 AIST_QUALITY=2M bash scripts/download_data.sh
+```
+
+Set `AIST_MAX_VIDEOS=all` only if you really want the full URL list.
+
 The download step leaves raw archives and parquet files under:
 
 ```text
 # source videos (best-effort; set WITH_GENERAL_SOURCES=0 to skip)
 data/raw/ucf101/**                       # UCF101 — human action (videos)
-data/raw/aist/**                         # AIST++ — dance (videos; manual download)
+data/raw/aist/*.mp4                      # AIST++ — dance videos
 data/raw/davis/**                        # DAVIS — animal/object/scene (frame folders)
 # reference images
 data/raw/places365-256/**/*.parquet
@@ -399,3 +407,7 @@ outputs/metrics/human_study_responses.csv
 ```
 
 Do not commit generated videos, checkpoints, raw data, training shards, metrics, or `proposal/` artifacts. They are intentionally ignored.
+
+
+
+

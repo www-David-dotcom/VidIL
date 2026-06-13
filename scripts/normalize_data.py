@@ -574,17 +574,23 @@ def _normalize_frame_folders(
         state.warn(f"{dataset}: raw dir missing ({raw_dir}); skipping")
         return
 
+    search_root = raw_dir
+    davis_jpeg_root = raw_dir / "DAVIS" / "JPEGImages"
+    if dataset == "davis" and davis_jpeg_root.exists():
+        search_root = davis_jpeg_root
+        print(f"{dataset}: using RGB frames under {davis_jpeg_root}; skipping DAVIS/Annotations masks")
+
     clip_dirs = sorted(
-        {p.parent for p in raw_dir.rglob("*") if p.is_file() and p.suffix.lower() in IMAGE_EXTS}
+        {p.parent for p in search_root.rglob("*") if p.is_file() and p.suffix.lower() in IMAGE_EXTS}
     )
-    rel_names = _limit_items([d.relative_to(raw_dir).as_posix() for d in clip_dirs], limit)
+    rel_names = _limit_items([d.relative_to(search_root).as_posix() for d in clip_dirs], limit)
     selected = clip_dirs[: len(rel_names)]
     limit_note = "all" if limit is None else str(limit)
     print(f"{dataset}: assembling {len(selected)} frame-folder clips (limit={limit_note}, eval every {eval_stride})")
 
     staging_dir = train_dir / ".staging"
     for index, clip_dir in enumerate(tqdm(selected, desc=dataset, unit="clip")):
-        rel = clip_dir.relative_to(raw_dir).as_posix()
+        rel = clip_dir.relative_to(search_root).as_posix()
         out_dir = eval_dir if index % eval_stride == 0 else train_dir
         out = out_dir / f"{prefix}_{index:06d}_{_hash8(rel)}.mp4"
         images = sorted(

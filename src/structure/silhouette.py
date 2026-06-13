@@ -60,15 +60,37 @@ def _grounding_dino_boxes(frame_rgb_uint8, prompts: list[str], device: torch.dev
         log(f"silhouette: Grounding DINO source={source}; device={device}")
 
     processor = AutoProcessor.from_pretrained(source)
-    model = AutoModelForZeroShotObjectDetection.from_pretrained(source).to(device).eval()
 
     image = Image.fromarray(frame_rgb_uint8)
     caption = ". ".join(p.strip(" .") for p in prompts) + "."
-    if log:
-        log(f"silhouette: running Grounding DINO prompt={caption!r}")
-    inputs = processor(images=image, text=caption, return_tensors="pt").to(device)
-    with torch.no_grad():
-        outputs = model(**inputs)
+
+    def run_grounding_dino(run_device: torch.device):
+        if log:
+            log(f"silhouette: loading Grounding DINO on {run_device}")
+        model = AutoModelForZeroShotObjectDetection.from_pretrained(source).to(run_device).eval()
+        inputs = processor(images=image, text=caption, return_tensors="pt").to(run_device)
+        if log:
+            log(f"silhouette: running Grounding DINO prompt={caption!r} on {run_device}")
+        with torch.no_grad():
+            outputs = model(**inputs)
+        return outputs, inputs
+
+    try:
+        outputs, inputs = run_grounding_dino(device)
+    except RuntimeError as exc:
+        message = str(exc)
+        retryable_cuda_error = device.type == "cuda" and (
+            "CUDNN_STATUS_NOT_INITIALIZED" in message
+            or "CUDA out of memory" in message
+            or "cuDNN" in message
+        )
+        if not retryable_cuda_error:
+            raise
+        if log:
+            log(f"silhouette: Grounding DINO CUDA/cuDNN failed ({message}); retrying on CPU")
+        torch.cuda.empty_cache()
+        outputs, inputs = run_grounding_dino(torch.device("cpu"))
+
     H, W = frame_rgb_uint8.shape[0], frame_rgb_uint8.shape[1]
     results = processor.post_process_grounded_object_detection(
         outputs,
@@ -90,38 +112,72 @@ def _sam2_video_masks(
     if log:
         log("silhouette: importing/loading SAM2 video predictor")
     import imageio.v2 as imageio
-    from sam2.build_sam import build_sam2_video_predictor
+    try:
+        from sam2.build_sam import build_sam2_video_predictor
+    except ModuleNotFoundError as exc:
+        raise ModuleNotFoundError(
+            "SAM2 is required for subject-mask extraction. Install source extras with: "
+            "bash scripts/install_extras.sh"
+        ) from exc
 
     from ..contracts import WEIGHTS_ROOT
 
     cfg = "sam2_hiera_b+.yaml"
-    ckpt = str(WEIGHTS_ROOT / "sam2_hiera_base_plus.pt")
-    if log:
-        log(f"silhouette: SAM2 cfg={cfg}, ckpt={ckpt}, device={device}")
-    predictor = build_sam2_video_predictor(cfg, ckpt, device=str(device))
-
+    ckpt_path = WEIGHTS_ROOT / "sam2" / "sam2_hiera_base_plus.pt"
+    if not ckpt_path.exists():
+        legacy_ckpt_path = WEIGHTS_ROOT / "sam2_hiera_base_plus.pt"
+        ckpt_path = legacy_ckpt_path if legacy_ckpt_path.exists() else ckpt_path
+    if not ckpt_path.exists():
+        raise FileNotFoundError(
+            f"SAM2 checkpoint not found at {ckpt_path}. Expected the download script to place it under "
+            f"{WEIGHTS_ROOT / 'sam2' / 'sam2_hiera_base_plus.pt'}."
+        )
+    ckpt = str(ckpt_path)
     T, _, H, W = frames.shape
     arr = (frames.clamp(0.0, 1.0) * 255.0).round().to(torch.uint8).permute(0, 2, 3, 1).cpu().numpy()
-    with tempfile.TemporaryDirectory() as tmp:
-        if log:
-            log(f"silhouette: writing {T} temporary frames for SAM2")
-        for t in range(T):
-            imageio.imwrite(Path(tmp) / f"{t:05d}.jpg", arr[t])
-        if log:
-            log("silhouette: initializing SAM2 video state")
-        state = predictor.init_state(video_path=tmp)
-        for obj_id, box in enumerate(boxes.tolist()):
-            if log:
-                log(f"silhouette: adding SAM2 box obj_id={obj_id}, box={[round(x, 1) for x in box]}")
-            predictor.add_new_points_or_box(state, frame_idx=0, obj_id=obj_id, box=box)
 
-        masks = torch.zeros(len(boxes), T, H, W, dtype=torch.bool)
+    def run_sam2(run_device: torch.device) -> torch.Tensor:
         if log:
-            log(f"silhouette: propagating SAM2 masks for {len(boxes)} object(s), {T} frame(s)")
-        for frame_idx, _obj_ids, mask_logits in predictor.propagate_in_video(state):
-            masks[:, frame_idx] = (mask_logits[:, 0] > 0.0).cpu()
-            if log and (frame_idx == 0 or frame_idx == T - 1 or (frame_idx + 1) % 16 == 0):
-                log(f"silhouette: SAM2 propagated frame {frame_idx + 1}/{T}")
+            log(f"silhouette: SAM2 cfg={cfg}, ckpt={ckpt}, device={run_device}")
+        predictor = build_sam2_video_predictor(cfg, ckpt, device=str(run_device))
+        with tempfile.TemporaryDirectory() as tmp:
+            if log:
+                log(f"silhouette: writing {T} temporary frames for SAM2")
+            for t in range(T):
+                imageio.imwrite(Path(tmp) / f"{t:05d}.jpg", arr[t])
+            if log:
+                log("silhouette: initializing SAM2 video state")
+            state = predictor.init_state(video_path=tmp)
+            for obj_id, box in enumerate(boxes.tolist()):
+                if log:
+                    log(f"silhouette: adding SAM2 box obj_id={obj_id}, box={[round(x, 1) for x in box]}")
+                predictor.add_new_points_or_box(state, frame_idx=0, obj_id=obj_id, box=box)
+
+            masks = torch.zeros(len(boxes), T, H, W, dtype=torch.bool)
+            if log:
+                log(f"silhouette: propagating SAM2 masks for {len(boxes)} object(s), {T} frame(s)")
+            for frame_idx, _obj_ids, mask_logits in predictor.propagate_in_video(state):
+                masks[:, frame_idx] = (mask_logits[:, 0] > 0.0).cpu()
+                if log and (frame_idx == 0 or frame_idx == T - 1 or (frame_idx + 1) % 16 == 0):
+                    log(f"silhouette: SAM2 propagated frame {frame_idx + 1}/{T}")
+        return masks
+
+    try:
+        masks = run_sam2(device)
+    except RuntimeError as exc:
+        message = str(exc)
+        retryable_cuda_error = device.type == "cuda" and (
+            "CUDNN_STATUS_NOT_INITIALIZED" in message
+            or "CUDA out of memory" in message
+            or "cuDNN" in message
+        )
+        if not retryable_cuda_error:
+            raise
+        if log:
+            log(f"silhouette: SAM2 CUDA/cuDNN failed ({message}); retrying on CPU")
+        torch.cuda.empty_cache()
+        masks = run_sam2(torch.device("cpu"))
+
     if log:
         log(f"silhouette: SAM2 masks shape={tuple(masks.shape)}")
     return masks

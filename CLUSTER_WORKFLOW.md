@@ -154,8 +154,8 @@ Equivalent direct command for one shard is:
 
 ```bash
 uv run python -m src.teacher.data_factory \
-  --shard-index 0 \
-  --total-shards 48 \
+  --shard-index [shard_id] \
+  --total-shards [total_shards] \
   --output-dir data/training_triplets \
   --config configs/teacher.yaml
 ```

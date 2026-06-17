@@ -1,52 +1,82 @@
-Now a friend of mine have done a running trial on his B300 on feat/refactor branch. There're some problems he spotted:
+# Next iteration — make the illusion natural and coherent
 
-- The full training takes about 6 days, and data shard generation alone takes 671 hours. But we have only 2 days (48 hours) left.
-- The repo structure is too complex. Actually I just want a few scripts for data processing, training, and evaluation.
-- The initial objective seems too ambitious for the remaining time and resources.
+## Status
 
-So now I'd like a fresh change of objectives and code structure.
+The full pipeline runs end-to-end (source video + prompt + τ → output video).
+That is the starting point, not the finish line. Three problems are visible by eye
+in the current demo.
 
-You can check the cxk_basketball_screenshot.png taken from cxk_basketball.mp4 from the demo/ subfolder. Compare it with Dalmation.png. You can see that they have similar structures. Indeed, if you see Dalmation.png from afar it DOES really resemble cxk's gesture. This is called image illusion. So I want to extend this. How about I generate the full video (no matter how long it is, but usually below 20s). If I take a full shot of cxk_basketball.mp4 and want to illude it in another video for a playing dalmation, how would I do that? So the input now becomes:
+## Problems observed
 
-- A source video of a scene (with a subjective or some subjectives such as person, animal, objects).
-- A text prompt (only a text prompt. The original "image prompt" ambition seems not to be feasible for now, and text prompt is more user-friendly and easier to implement).
-- An illusion temperature (a parameter to control how much the generated video should resemble the source video vs. the text prompt).
+1. **The dog is ill-shaped.** On some frames it does not read as a dog at all.
+2. **No semantic consistency / no story.** Even when individual frames look like a
+   dog, the video does not hang together: it plays like a random concatenation of
+   dog pictures placed where cxk is. The background also keeps changing and is
+   monotone, with no narrative.
+3. **The mask is too strong (the core misunderstanding of "illusion").**
 
-The output is just
+   Look at `demo/Dalmatian.png`. Why does it read as a dog in a *natural* pose up
+   close, yet still resolve into Cai Xukun from afar? Because the illusion reuses
+   the dog's own features: cxk's head becomes one flicked-up black ear, his body
+   becomes the dog's facial streak, his feet become a black streak on the dog's
+   body. The source is suggested, not copied.
 
-- a video with the same metaparameters as the source video, whose content is controlled by the text prompt, but the silouhette (coarse motion looked from afar) is controlled by the source video.
+   Our white, hard-bounded binary mask does the opposite. It forces the dog into cxk's literal pose —
+   white belly facing the viewer, two white legs standing awkwardly apart, exactly
+   how cxk stands. That is not a natural dog.
 
-My idea is:
+   **Key principle:** an illusion does **not** fully represent the hidden subject.
+   The hidden subject is a *ghost* — transparent, seen-through, far vaguer than a
+   silhouette. It should bias the coarse structure, not dictate the pose.
 
-- First extract key silouettes from the source video using ? (you need to fill in the blank)
-- Then feed in the key silouettes and the text prompt as inputs into ? (you need to fill in the blank) to generate the output video.
+## The two focuses for this iteration
 
-Questions for now:
-- Need to figure out how to extract key silouettes
-- Need to think about how to feed so many silouettes into a model that generates a video with aligned semantics over time.
-- Need to think about how to feed in multimodal data (text + silouette masks?).
-- Need to think about whether we need to fine-ture/train a model (not from scratch!)
+### 1. Diversity of "mask" (the control signal)
 
-Example demo:
-1. Source video: demo/cxk_basketball.mp4
-2. Text prompt: "a dog is jumping and playing in a scene."
-3. Output video: a video with the same length, fps, and resolution as cxk_basketball.mp4, but the content looks like a dog playing in a scene, and when viewed from afar, the dog's motion resembles cxk's basketball moves.
+The binary mask makes the illusion rigid: the dog is forced onto cxk's exact pose
+and motion, producing a stiff, unnatural result. Replace/augment it with control
+signals that capture the *essence* of the motion without over-constraining shape:
 
-Two reference paths to explore:
-1. directly generate the video
-2. Use an image generation model to generate the video frame by frame (just like how we generate Dalmation.png by image illusion), and then use a video diffusion model to enhance the temporal consistency.
+- **Color** — note the Dalmatian is black-and-white *because cxk wears a
+  black-and-white outfit*. Source color/luminance can carry the hidden structure
+  far more gently than a hard mask.
+- **Keypoints / coarse pose** — sparse, suggestive rather than a filled region.
+- Other low-/mid-frequency representations that hint at structure without carving
+  a body outline.
 
-T'd like you to:
-1. Forget about the whole previous present code structure and just focus on the new objective.
-2. Rewrite proposals in proposal/proposal.tex and proposal.md. Do not try to stack models. Research deeply into the math and algorithms of how to achieve the new objective with a clean and simple code structure. 
-3. Revise your plan for the plausibility of 2 days (just me, no person A/B/C labor split). 
+Goal: the hidden subject biases coarse structure softly (the "ghost"), leaving the
+generator free to render a *natural* dog.
 
-Then you should:
-1. Rethink about what datasets & model_weights you need.
-2. Write WORKLOAD.md and CLUSTER_WORKFLOW.md accordingly.
-3. Delete all unncessary files in the present code. Do a complete rebuild. Generate only necessary files to make the codebase clean and focused on the new objective (just a few script is enough. No after-evaluation needed yet.)
-4. Generate CLAUDE.md and write necessary things into memory.
+### 2. Semantic consistency
 
+The output must read as a clear story told by the text prompt — subject **and**
+background. The background is part of the illusion, not filler:
 
-After all that,
-Start an autonomous coding-agent session to make this project runnable end-to-end on the current cluster and to execute the project workflow as far as the available credentials, data access, GPU resources, and wall time allow. Try to success on every run. Do not silently fall back onto some simplified version unless it must be needed. Before each run on GPU use `gpustat` to check for available GPUs and only run your code if there are enough free resources on a GPU.
+- A coherent, prompt-consistent scene over the whole clip (no monotone, no
+  per-window drift).
+- The background can *carry* the hidden structure while keeping the surface
+  natural. Example: a prompt of a scene with **pavilions** could let the pavilions
+  implicitly form the hidden person's body — the facade stays natural while the
+  illusion lives in the layout.
+
+## How to evaluate
+
+- **Do not judge from a single sweep image.** Snapshot frames at regular intervals
+  (every few frames, frequently) and inspect whether the video is actually
+  improving across the change.
+- **Delete all snapshot/test artifacts once they've served their purpose.**
+
+## Method priority
+
+1. **Training-free first.** Add techniques, algorithms, or additional pretrained
+   models if needed. Search GitHub, Hugging Face, and arXiv for state-of-the-art in
+   **video generation, video editing, and video inpainting**, and adopt what fits.
+2. **Fine-tuning only if training-free cannot deliver.** First decide what training
+   *objective* would satisfy the demands above. Any training is **bounded by time
+   and GPU budget** — keep it short and justified.
+
+## Autopilot rules (unchanged)
+
+- Run `gpustat` before **every** GPU run; launch only on a near-idle GPU.
+- Use parallelism if you run training.
+- Commit on important changes.

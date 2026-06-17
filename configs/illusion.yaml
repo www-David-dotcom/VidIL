@@ -1,0 +1,31 @@
+# Hidden-Motion Video Illusions — single config.
+# The CLI exposes only --temperature; everything else is here.
+
+seed: 1234
+
+# Working grid the diffusion runs on (output is resampled back to source meta).
+working:
+  fps: 12.0
+  long_side: 512
+
+# S: silhouette extraction (SAM 2 + low-pass).
+silhouette:
+  keep_luminance: false        # filled white silhouette (strongest coarse band)
+  box_frac: [0.2, 0.05, 0.8, 0.98]   # central seed box on frame 0 (x0,y0,x1,y1)
+
+# G: AnimateDiff-ControlNet + the temperature->knob schedules.
+generate:
+  steps: 20
+  guidance_scale: 7.5
+  context_length: 16           # AnimateDiff v3 native window
+  context_stride: 4            # FreeNoise overlap (stride < length)
+  dtype: float16
+  # tau -> low-pass sigma:        large (only-from-afar) .. small (more visible)
+  sigma_hi: 13.0
+  sigma_lo: 4.0
+  # tau -> ControlNet scale:      0.6 .. 2.0  (imprint strength)
+  scale_lo: 0.6
+  scale_span: 1.4
+  # tau -> control end fraction:  0.4 .. 0.9  (steps the control stays active)
+  control_end_lo: 0.4
+  control_end_span: 0.5

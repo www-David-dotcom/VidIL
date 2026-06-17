@@ -25,6 +25,7 @@ Questions for now:
 - Need to figure out how to extract key silouettes
 - Need to think about how to feed so many silouettes into a model that generates a video with aligned semantics over time.
 - Need to think about how to feed in multimodal data (text + silouette masks?).
+- Need to think about whether we need to fine-ture/train a model (not from scratch!)
 
 Example demo:
 1. Source video: demo/cxk_basketball.mp4
@@ -44,7 +45,8 @@ Then you should:
 1. Rethink about what datasets & model_weights you need.
 2. Write WORKLOAD.md and CLUSTER_WORKFLOW.md accordingly.
 3. Delete all unncessary files in the present code. Do a complete rebuild. Generate only necessary files to make the codebase clean and focused on the new objective (just a few script is enough. No after-evaluation needed yet.)
+4. Generate CLAUDE.md and write necessary things into memory.
 
 
 After all that,
-Start an autonomous coding-agent session to make this project runnable end-to-end on the current cluster and to execute the project workflow as far as the available credentials, data access, GPU resources, and wall time allow. Try to success on every run. Do not silently fall back onto some simplified version unless it must be needed.
+Start an autonomous coding-agent session to make this project runnable end-to-end on the current cluster and to execute the project workflow as far as the available credentials, data access, GPU resources, and wall time allow. Try to success on every run. Do not silently fall back onto some simplified version unless it must be needed. Before each run on GPU use `gpustat` to check for available GPUs and only run your code if there are enough free resources on a GPU.

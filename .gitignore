@@ -37,20 +37,10 @@ venv/
 env/
 
 # Project — large artifacts that must NOT be committed
-data/raw
-data/source_videos/
-data/references/
-data/normalization_manifest.json
-data/structures/
-data/training_triplets/
+data/
 weights
-outputs/teacher/
-outputs/student/
-outputs/student_ckpts/
-outputs/baselines/
-outputs/metrics/
-outputs/frames/
-outputs/videos/
+outputs/*
+!outputs/.gitkeep
 
 # Logs
 logs/

@@ -1,107 +1,97 @@
-# Temporal Hidden-Subject Illusion
+# Hidden-Motion Video Illusions
 
-A 3-week multimodal-learning project that generates videos with **dual visual readings**: each output video looks like one thing up close (e.g. a Dalmatian playing) and another thing from far away or when blurred (e.g. Cai Xukun playing basketball). The hidden source subject is general — a person in motion, an animal, or a whole scene — not restricted to faces.
+**Training-free spatial-frequency control of a video diffusion prior.**
 
-See [WORKLOAD.md](WORKLOAD.md) for the implementation plan and team workload split.
+Turn a source video into a new video with **two readings**: up close it looks like
+a text prompt (a dog playing); from afar — blurred, squinted at, or downsampled —
+its coarse motion reproduces the source (Cai Xukun's basketball moves). It is the
+*video extension of a hybrid image* (Oliva, Torralba & Schyns 2006).
+
+No training. No fine-tuning. One diffusion pass. Runs in minutes on one A100.
+
+See [`proposal/proposal.md`](proposal/proposal.md) for the full method,
+[`WORKLOAD.md`](WORKLOAD.md) for the plan, and
+[`CLUSTER_WORKFLOW.md`](CLUSTER_WORKFLOW.md) for the cluster runbook.
 
 ## Canonical demo
 
-| Input | Concrete value |
+| Input | Value |
 |---|---|
-| `source.mp4` | 5-second clip of Cai Xukun playing basketball |
-| `reference.jpg` | A black-and-white dotted Dalmatian |
-| Prompt | `"a black-and-white dotted dog playing, running, jumping outdoors"` |
-| α (hiddenness) | 0.5 |
+| `--source` | `demo/cxk_basketball.mp4` (18.4 s, 1280×720 @ 59.94 fps) |
+| `--prompt` | `"a dog is jumping and playing in a scene"` |
+| `--temperature` | `0.6` |
 
-→ `output.mp4` is a 5-second clip of a Dalmatian whose motion-silhouette across frames secretly encodes Cai Xukun's basketball moves. See [WORKLOAD.md §0](WORKLOAD.md) for the full expected behaviour.
+→ `outputs/cxk_dog_tau0.6.mp4`: a dog playing, whose blurred silhouette traces
+cxk's basketball moves — at the **same length, fps and resolution** as the source.
+
+## How it works (two functions, both pretrained)
+
+```
+ source video ─▶ S: SAM 2 video seg + Gaussian low-pass ─▶ {blurred silhouettes}
+                                                                 │
+ text prompt P ──▶                                               ▼
+ temperature τ ──▶  G: one AnimateDiffControlNetPipeline  ─────────────▶ illusion video
+                       (SD 1.5 + AnimateDiff v3 + QR-Monster ControlNet)
+```
+
+- **`S`** (`src/illusion/silhouette.py`) — SAM 2 propagates one seed on frame 0 to a
+  temporally-coherent mask on every frame, rendered as a low-passed silhouette.
+- **`G`** (`src/illusion/generate.py`) — a single sampling loop: SD 1.5 gives the
+  content (text), AnimateDiff ties frames together, QR-Monster imprints the
+  silhouette so it is legible only from afar. FreeNoise extends to long clips at
+  constant memory.
+- **τ** is the one user knob, trading naturalness (low) vs hidden-pose strength
+  (high) via ControlNet scale, control-end fraction and low-pass width.
+
+The illusion lives in the **low-frequency band**, so the control signal is a
+*blurred silhouette* — not edges/pose/depth, which are high-frequency and would
+carve visible outlines into the up-close percept.
 
 ## Repository tour
 
 ```
-project-root/
-├── README.md            ← you are here
-├── WORKLOAD.md          ← implementation plan, contracts, who-does-what
-├── CLUSTER_WORKFLOW.md  ← end-to-end A100 cluster runbook
-├── configs/             ← teacher / student / eval YAML configs
-├── data/                ← references (committed), source videos & triplets (gitignored)
-├── src/                 ← all source code (see Contracts below)
-│   ├── contracts.py     ← THE three handoff contracts (read this first)
-│   ├── mock.py          ← mock generators so each person can develop independently
-│   ├── pipeline.py      ← top-level CLI: --teacher / --student
-│   ├── structure/       ← Person A — S(x_t) extraction
-│   ├── flow/            ← Person A — RAFT + softmax-splat warping
-│   ├── teacher/         ← Person A — PTDiffusion + temporal pipeline + data factory
-│   ├── student/         ← Person B — Hidden-Illusion Conditioner + training
-│   └── eval/            ← Person C — metrics, baselines, ablation, human study
-├── scripts/             ← weight/data download + job launchers
-└── outputs/             ← all generated artifacts (gitignored)
+.
+├── README.md / WORKLOAD.md / CLUSTER_WORKFLOW.md
+├── proposal/            ← proposal.md, proposal.tex (the writeup)
+├── src/illusion/
+│   ├── video_io.py      ← decode/encode, fps & resolution preservation
+│   ├── silhouette.py    ← S: SAM 2 video seg → blurred silhouette control frames
+│   ├── generate.py      ← G: AnimateDiff-ControlNet, τ→knobs, FreeNoise
+│   └── cli.py           ← python -m src.illusion.cli --source … --prompt … --temperature …
+├── configs/illusion.yaml         ← the one config
+├── scripts/verify_weights.sh     ← check the 4 weight folders
+├── scripts/run_demo.sh           ← canonical cxk → dog demo (gpustat first)
+├── demo/                ← cxk_basketball.mp4, Dalmatian.png, screenshot
+├── weights/             ← sd15, animatediff-v3, controlnet-qrm-sd15, sam2 (symlink)
+└── outputs/             ← generated mp4 + json sidecar (gitignored)
 ```
 
 ## Setup
 
-We use [`uv`](https://docs.astral.sh/uv/) for environment management. All dependencies live in [`pyproject.toml`](pyproject.toml).
-
 ```bash
-# 1. Install uv (one-time)
-curl -LsSf https://astral.sh/uv/install.sh | sh
-
-# 2. Sync dependencies (creates .venv automatically)
-uv sync
-
-# 3. Pull pretrained weights (~25 GB to ./weights)
-bash scripts/download_weights.sh
-
-# 4. Pull datasets (general subject videos + scene references — see WORKLOAD.md §2)
-bash scripts/download_data.sh
-#    Windows PowerShell alternative:
-#    powershell -ExecutionPolicy Bypass -File scripts/download_data.ps1
+curl -LsSf https://astral.sh/uv/install.sh | sh    # one-time
+uv sync                                            # creates .venv
+uv pip install "git+https://github.com/facebookresearch/sam2.git"
+bash scripts/verify_weights.sh                     # check weights/
 ```
 
-Adding / removing dependencies:
+## Run
 
 ```bash
-uv add diffusers              # add a runtime dep to pyproject.toml + uv.lock
-uv add --group dev ipython    # add to the dev group
-uv remove streamlit           # remove
+# always check the shared GPUs first (run_demo.sh does this for you)
+gpustat
+
+bash scripts/run_demo.sh 0.6
+# or:
+.venv/bin/python -m src.illusion.cli \
+    --source demo/cxk_basketball.mp4 \
+    --prompt "a dog is jumping and playing in a scene, high quality, detailed fur, photo" \
+    --temperature 0.6 \
+    --output outputs/cxk_dog_tau0.6.mp4
 ```
 
-## Running
+## Do we train anything?
 
-```bash
-# Teacher (training-free; ~5 min/clip on one A100)
-uv run python -m src.pipeline --teacher \
-    --source data/source_videos/demo/cxk_basketball.mp4 \
-    --reference data/references/dalmatian.jpg \
-    --prompt "a black-and-white dotted dog playing, running, jumping outdoors" \
-    --alpha 0.5 \
-    --output outputs/teacher/cxk_dalmatian.mp4
-
-# Student (after training; ~20 sec/clip on one A100)
-uv run python -m src.pipeline --student \
-    --source data/source_videos/demo/cxk_basketball.mp4 \
-    --reference data/references/dalmatian.jpg \
-    --prompt "a black-and-white dotted dog playing, running, jumping outdoors" \
-    --alpha 0.5 \
-    --output outputs/student/cxk_dalmatian.mp4 \
-    --checkpoint outputs/student_ckpts/best.pt
-```
-
-## The three contracts (read [src/contracts.py](src/contracts.py))
-
-All three teammates work concurrently because the handoffs are frozen as code types, not prose:
-
-1. **Structure stack** `S(x_t)` — a `(T, 5, H, W)` tensor produced by Person A, consumed by Persons A's teacher and B's student.
-2. **Training triplet** — a webdataset shard of `(structure, reference, alpha, target_video)` samples produced by Person A's data factory, consumed by Person B's training loop.
-3. **Output video sidecar** — an `.mp4` + `.json` pair produced by Persons A / B / C and consumed by Person C's evaluation.
-
-Each person can develop against `src/mock.py` until the upstream contract is real.
-
-## Who owns what
-
-See [WORKLOAD.md §3](WORKLOAD.md) for the full split. Quick summary:
-
-| Person | Subtree | Ships |
-|---|---|---|
-| A | `src/structure/`, `src/flow/`, `src/teacher/` | Structure extraction, optical flow, teacher pipeline, training-data factory, teacher inference on the 30 eval pairs |
-| B | `src/student/` | Adapter architecture, training loop + hyperparameter search, student inference on the 30 eval pairs |
-| C | `src/eval/` | All metrics, all baselines, eval-pair freeze, ablation grid, human study, results writeup |
+No — the core deliverable is fully training-free. An optional ~30–60 min LoRA
+fine-tune of the SD 1.5 UNet (off the critical path) can sharpen a specific
+domain, but is never required and never from scratch. See [WORKLOAD.md §2](WORKLOAD.md).

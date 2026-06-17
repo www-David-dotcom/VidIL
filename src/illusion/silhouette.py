@@ -25,11 +25,22 @@ SAM2_CKPT = "weights/sam2/sam2_hiera_base_plus.pt"
 @dataclass
 class SilhouetteParams:
     sigma: float = 9.0  # Gaussian low-pass width (px); set by temperature
-    keep_luminance: bool = False  # keep source luminance inside the mask
+    amplitude: float = 95.0  # peak deviation from mid-gray (0..127); controls imprint contrast
+    value_strength: float = 0.6  # 0 = soft bright blob; 1 = carry source luminance structure
+    feather: float = 6.0  # mask-edge feather sigma (px); soft alpha, not a hard outline
     seed_point: tuple[int, int] | None = None  # (x, y) positive click on frame 0
     box_frac: tuple[float, float, float, float] = field(
         default_factory=lambda: (0.2, 0.05, 0.8, 0.98)
     )  # central seed box (x0,y0,x1,y1) as fractions of frame, used when no point given
+
+
+# QR-Monster reads mid-gray (128) as "unconstrained" and pulls toward dark/light by a pixel's
+# distance from gray. A hard white-on-black fill is therefore maximal constraint everywhere and
+# stamps the source pose rigidly. We instead build a *soft, gray-based, low-frequency value field*:
+# a feathered alpha selects the subject, inside which we lerp between a gentle bright blob and the
+# source's contrast-stretched luminance (the Dalmatian "black/white-outfit" effect). The hidden
+# subject becomes a transparent ghost biasing coarse structure, not a stencil dictating shape.
+BASE_GRAY = 128.0
 
 
 def _seed_box(w: int, h: int, frac: tuple[float, float, float, float]) -> np.ndarray:
@@ -37,19 +48,44 @@ def _seed_box(w: int, h: int, frac: tuple[float, float, float, float]) -> np.nda
     return np.array([x0 * w, y0 * h, x1 * w, y1 * h], dtype=np.float32)
 
 
+def _signed_luminance(frame: np.ndarray, mask: np.ndarray) -> np.ndarray:
+    """Source luminance inside the mask, *median-centered* and contrast-scaled to ~[-1, 1].
+
+    Centering on the subject median makes the field average to gray (zero DC), so it imprints
+    relative dark/light *structure* (dark outfit -> dark, highlights -> light) rather than a net
+    bright blob that QR-Monster would render as a glowing object. This is the hybrid-image
+    principle: the far percept reads relative coarse contrast, not absolute brightness.
+    """
+    gray = cv2.cvtColor(frame, cv2.COLOR_RGB2GRAY).astype(np.float32)
+    vals = gray[mask]
+    if vals.size == 0:
+        return np.zeros_like(gray)
+    med = np.median(vals)
+    half_spread = max((np.percentile(vals, 98) - np.percentile(vals, 2)) / 2.0, 1e-3)
+    return np.clip((gray - med) / half_spread, -1.0, 1.0)
+
+
 def _render_control(
-    frame: np.ndarray, mask: np.ndarray, sigma: float, keep_luminance: bool
+    frame: np.ndarray, mask: np.ndarray, params: SilhouetteParams
 ) -> np.ndarray:
-    """White subject on black field, optionally textured by source luminance, then low-passed."""
+    """Soft gray-based value field: 128 + amplitude * alpha * v, then low-passed.
+
+    alpha = feathered mask in [0,1]; v in [-1,1] lerps a bright blob (+1) with the source's
+    signed luminance by ``value_strength``. Output stays a band-limited deviation from mid-gray.
+    """
     h, w = mask.shape
-    canvas = np.zeros((h, w), dtype=np.float32)
-    if keep_luminance:
-        gray = cv2.cvtColor(frame, cv2.COLOR_RGB2GRAY).astype(np.float32)
-        canvas[mask] = np.clip(gray[mask] * 0.5 + 128.0, 0, 255)
-    else:
-        canvas[mask] = 255.0
-    if sigma > 0:
-        canvas = cv2.GaussianBlur(canvas, (0, 0), sigmaX=sigma, sigmaY=sigma)
+    alpha = mask.astype(np.float32)
+    if params.feather > 0:
+        alpha = cv2.GaussianBlur(alpha, (0, 0), sigmaX=params.feather, sigmaY=params.feather)
+    alpha = np.clip(alpha, 0.0, 1.0)
+
+    blob = np.ones((h, w), dtype=np.float32)  # +1: a gentle bright coarse mass
+    lum = _signed_luminance(frame, mask)
+    v = (1.0 - params.value_strength) * blob + params.value_strength * lum
+
+    canvas = BASE_GRAY + params.amplitude * alpha * v
+    if params.sigma > 0:
+        canvas = cv2.GaussianBlur(canvas, (0, 0), sigmaX=params.sigma, sigmaY=params.sigma)
     rgb = np.repeat(canvas[..., None], 3, axis=2)
     return np.clip(rgb, 0, 255).astype(np.uint8)
 
@@ -100,5 +136,5 @@ def extract_silhouettes(
             last_mask = m
         else:
             m = last_mask
-        control.append(_render_control(frames[i], m, params.sigma, params.keep_luminance))
+        control.append(_render_control(frames[i], m, params))
     return control

@@ -49,17 +49,23 @@ def _patch_freenoise_for_v3() -> None:
 
 @dataclass
 class GenConfig:
-    steps: int = 20
-    guidance_scale: float = 7.5
+    steps: int = 25
+    guidance_scale: float = 6.5
     context_length: int = 16
-    context_stride: int = 4
+    context_stride: int = 2  # heavier window overlap -> smoother long-range coherence
+    noise_type: str = "repeat_context"  # shared noise block per window -> stable background
+    # FreeInit: iterative low-frequency noise reinit -> coherent identity + steady background.
+    free_init_iters: int = 3
+    free_init_order: int = 4
+    free_init_spatial: float = 0.25
+    free_init_temporal: float = 0.25
     # temperature -> knob schedules
     sigma_hi: float = 13.0
     sigma_lo: float = 4.0
-    scale_lo: float = 0.6
-    scale_span: float = 1.4
+    scale_lo: float = 0.7
+    scale_span: float = 1.5
     control_end_lo: float = 0.4
-    control_end_span: float = 0.5
+    control_end_span: float = 0.5  # 0.4..0.9: release control for late detail steps (naturalness)
     dtype: str = "float16"
 
 
@@ -94,6 +100,14 @@ class IllusionGenerator:
         pipe.set_progress_bar_config(disable=True)
         pipe = pipe.to(device)
         pipe.enable_vae_slicing()
+        if cfg.free_init_iters and cfg.free_init_iters > 1:
+            pipe.enable_free_init(
+                num_iters=cfg.free_init_iters,
+                method="butterworth",
+                order=cfg.free_init_order,
+                spatial_stop_frequency=cfg.free_init_spatial,
+                temporal_stop_frequency=cfg.free_init_temporal,
+            )
         self.pipe = pipe
 
     def generate(
@@ -114,6 +128,8 @@ class IllusionGenerator:
         self.pipe.enable_free_noise(
             context_length=min(self.cfg.context_length, n),
             context_stride=self.cfg.context_stride,
+            weighting_scheme="pyramid",
+            noise_type=self.cfg.noise_type,
         )
         generator = torch.Generator("cpu").manual_seed(seed)
         result = self.pipe(

@@ -10,9 +10,11 @@ gpustat || nvidia-smi --query-gpu=index,memory.free,utilization.gpu --format=csv
 TEMP="${1:-0.6}"
 OUT="${2:-outputs/cxk_dog_tau${TEMP}.mp4}"
 
+# Scene-complete prompt: name the subject AND a concrete, stable background so the
+# scene is pinned by text and does not drift window-to-window.
 .venv/bin/python -m src.illusion.cli \
   --source demo/cxk_basketball.mp4 \
-  --prompt "a dog is jumping and playing in a scene, high quality, detailed fur" \
+  --prompt "a golden brown dog leaping and jumping playfully in mid-air, on a green grassy lawn in a sunny park, blue sky, trees in the background, full body, detailed fur, photorealistic" \
   --temperature "$TEMP" \
   --output "$OUT"
 

@@ -22,7 +22,9 @@ from .silhouette import SilhouetteParams, extract_silhouettes
 from .video_io import read_source, restore_to_source, write_video
 
 DEFAULT_NEGATIVE = (
-    "low quality, worst quality, blurry, deformed, distorted, watermark, text, ugly"
+    "low quality, worst quality, blurry, deformed, distorted, watermark, text, ugly, "
+    "changing background, inconsistent background, flickering, jitter, morphing, "
+    "scene cut, montage, collage, multiple scenes"
 )
 
 
@@ -96,11 +98,14 @@ def main() -> None:
     point = tuple(int(v) for v in args.point.split(",")) if args.point else None
     sil_params = SilhouetteParams(
         sigma=knobs["sigma"],
-        keep_luminance=sil_cfg.get("keep_luminance", False),
+        amplitude=sil_cfg.get("amplitude", 64.0),
+        value_strength=sil_cfg.get("value_strength", 0.6),
+        feather=sil_cfg.get("feather", 6.0),
         seed_point=point,
         box_frac=tuple(sil_cfg.get("box_frac", (0.2, 0.05, 0.8, 0.98))),
     )
-    print(f"[2/4] S: SAM 2 silhouettes (sigma={knobs['sigma']:.1f})")
+    print(f"[2/4] S: SAM 2 soft value field (sigma={knobs['sigma']:.1f}, "
+          f"amp={sil_params.amplitude:.0f}, value={sil_params.value_strength:.2f})")
     control = extract_silhouettes(clip.frames, sil_params, device=device)
 
     print(f"[3/4] G: AnimateDiff-ControlNet "

@@ -8,24 +8,34 @@ working:
   fps: 12.0
   long_side: 512
 
-# S: silhouette extraction (SAM 2 + low-pass).
+# S: silhouette extraction (SAM 2 + soft gray-based value field).
+# QR-Monster reads mid-gray (128) as "free" and pulls dark/light by distance from gray, so the
+# control image is a *soft, low-contrast* deviation from gray, not a hard white-on-black stencil.
 silhouette:
-  keep_luminance: false        # filled white silhouette (strongest coarse band)
+  amplitude: 95.0         # peak deviation from mid-gray (0..127); imprint contrast
+  value_strength: 0.6     # 0 = soft bright blob; 1 = carry source luminance (Dalmatian effect)
+  feather: 6.0            # mask-edge feather sigma (px) -> soft alpha, no hard outline
   box_frac: [0.2, 0.05, 0.8, 0.98]   # central seed box on frame 0 (x0,y0,x1,y1)
 
 # G: AnimateDiff-ControlNet + the temperature->knob schedules.
 generate:
-  steps: 20
-  guidance_scale: 7.5
-  context_length: 16           # AnimateDiff v3 native window
-  context_stride: 4            # FreeNoise overlap (stride < length)
+  steps: 25
+  guidance_scale: 6.5            # lower CFG -> less per-window snap-to-prompt -> steadier scene
+  context_length: 16            # AnimateDiff v3 native window
+  context_stride: 2             # FreeNoise overlap (stride < length); smaller = smoother
+  noise_type: repeat_context    # shared noise block per window -> stable background
   dtype: float16
+  # FreeInit: iterative low-frequency noise reinit for coherence + steady background.
+  free_init_iters: 3
+  free_init_order: 4
+  free_init_spatial: 0.25
+  free_init_temporal: 0.25
   # tau -> low-pass sigma:        large (only-from-afar) .. small (more visible)
   sigma_hi: 13.0
   sigma_lo: 4.0
-  # tau -> ControlNet scale:      0.6 .. 2.0  (imprint strength)
-  scale_lo: 0.6
-  scale_span: 1.4
-  # tau -> control end fraction:  0.4 .. 0.9  (steps the control stays active)
+  # tau -> ControlNet scale:      0.7 .. 2.2  (imprint strength)
+  scale_lo: 0.7
+  scale_span: 1.5
+  # tau -> control end fraction:  0.4 .. 0.9  (early steps fix layout, late steps add detail)
   control_end_lo: 0.4
   control_end_span: 0.5

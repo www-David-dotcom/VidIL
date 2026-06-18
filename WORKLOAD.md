@@ -59,6 +59,19 @@ critical path; never from scratch.
 - [ ] Optional eval (proposal §10): from-afar corr, near CLIP, τ curve.
 - [x] Finalize `proposal.pdf`, `README.md`, this file.
 
+### Iteration 2 — ghost illusion (quality pass, `feat/ghost-illusion`)
+Fixes the two issues from `prompt.md`: the rigid pose-stencil and the incoherent,
+monotone-background video.
+- [x] **Diversity of mask:** replace the hard binary silhouette with a soft, mid-gray-based
+  value field — feathered alpha + median-centered source luminance (Dalmatian black/white
+  effect), modest amplitude. The hidden subject is now a transparent *ghost*, not a stencil.
+- [x] **Semantic consistency:** FreeInit (3 iters) + FreeNoise `repeat_context` + scene-complete
+  prompt + lower CFG → stable, coherent background and a dog that moves with the source.
+- [x] Align content with source motion (leaping-dog prompt fills cxk's vertical pose naturally).
+- [x] Memory-harden the full-length run (VAE tiling + `expandable_segments`) for the shared node.
+- [x] Re-ran the full τ sweep (0.4 / 0.6 / 0.8) with the new pipeline; naturalness holds across
+  the whole range. Operating point: amp 95, τ=0.6 → scale 1.6 / control_end 0.70 / σ 7.6.
+
 ---
 
 ## 4. The one user control — τ

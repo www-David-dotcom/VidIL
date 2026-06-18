@@ -24,10 +24,10 @@ SAM2_CKPT = "weights/sam2/sam2_hiera_base_plus.pt"
 
 @dataclass
 class SilhouetteParams:
-    sigma: float = 9.0  # Gaussian low-pass width (px); set by temperature
-    amplitude: float = 95.0  # peak deviation from mid-gray (0..127); controls imprint contrast
-    value_strength: float = 0.6  # 0 = soft bright blob; 1 = carry source luminance structure
-    feather: float = 6.0  # mask-edge feather sigma (px); soft alpha, not a hard outline
+    sigma: float = 5.0  # Gaussian low-pass width (px); set by temperature
+    amplitude: float = 105.0  # peak deviation from mid-gray (0..127); controls imprint contrast
+    value_strength: float = 0.9  # 0 = soft bright blob; 1 = carry source luminance structure
+    feather: float = 4.0  # mask-edge feather sigma (px); soft alpha, not a hard outline
     seed_point: tuple[int, int] | None = None  # (x, y) positive click on frame 0
     box_frac: tuple[float, float, float, float] = field(
         default_factory=lambda: (0.2, 0.05, 0.8, 0.98)
@@ -91,12 +91,16 @@ def _render_control(
 
 
 @torch.inference_mode()
-def extract_silhouettes(
+def propagate_masks(
     frames: list[np.ndarray],
     params: SilhouetteParams,
     device: str = "cuda",
 ) -> list[np.ndarray]:
-    """Return one blurred-silhouette control frame (RGB uint8) per input frame."""
+    """SAM 2 video propagation → one boolean subject mask per frame.
+
+    Exposed separately so evaluation can recover the source subject region (the cxk
+    figure) without re-implementing the seed/propagate logic.
+    """
     h, w = frames[0].shape[:2]
     predictor = build_sam2_video_predictor(SAM2_CONFIG, SAM2_CKPT, device=device)
 
@@ -122,19 +126,33 @@ def extract_silhouettes(
                     state, frame_idx=0, obj_id=1, box=_seed_box(w, h, params.box_frac)
                 )
 
-            masks: dict[int, np.ndarray] = {}
+            raw: dict[int, np.ndarray] = {}
             for frame_idx, _obj_ids, mask_logits in predictor.propagate_in_video(state):
-                m = (mask_logits[0, 0] > 0).cpu().numpy()
-                masks[frame_idx] = m
+                raw[frame_idx] = (mask_logits[0, 0] > 0).cpu().numpy()
 
-    # Render in order, carrying forward the last non-empty mask to avoid blank frames.
-    control: list[np.ndarray] = []
+    # Carry forward the last non-empty mask to avoid blank frames.
+    out: list[np.ndarray] = []
     last_mask = np.zeros((h, w), dtype=bool)
     for i in range(len(frames)):
-        m = masks.get(i, last_mask)
+        m = raw.get(i, last_mask)
         if m.any():
             last_mask = m
         else:
             m = last_mask
-        control.append(_render_control(frames[i], m, params))
-    return control
+        out.append(m)
+    return out
+
+
+def render_control(frame: np.ndarray, mask: np.ndarray, params: SilhouetteParams) -> np.ndarray:
+    """Public: render the soft gray-based value-field control image for one frame."""
+    return _render_control(frame, mask, params)
+
+
+def extract_silhouettes(
+    frames: list[np.ndarray],
+    params: SilhouetteParams,
+    device: str = "cuda",
+) -> list[np.ndarray]:
+    """Return one soft gray-based value-field control frame (RGB uint8) per input frame."""
+    masks = propagate_masks(frames, params, device=device)
+    return [_render_control(frames[i], masks[i], params) for i in range(len(frames))]

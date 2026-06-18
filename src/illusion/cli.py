@@ -17,8 +17,9 @@ from dataclasses import asdict
 
 import yaml
 
+from .depth import extract_depth_control
 from .generate import GenConfig, IllusionGenerator, tau_to_knobs
-from .silhouette import SilhouetteParams, extract_silhouettes
+from .silhouette import SilhouetteParams, propagate_masks, render_control
 from .video_io import read_source, restore_to_source, write_video
 
 DEFAULT_NEGATIVE = (
@@ -106,7 +107,12 @@ def main() -> None:
     )
     print(f"[2/4] S: SAM 2 soft value field (sigma={knobs['sigma']:.1f}, "
           f"amp={sil_params.amplitude:.0f}, value={sil_params.value_strength:.2f})")
-    control = extract_silhouettes(clip.frames, sil_params, device=device)
+    masks = propagate_masks(clip.frames, sil_params, device=device)
+    control = [render_control(clip.frames[i], masks[i], sil_params) for i in range(len(clip.frames))]
+    depth = None
+    if gen_cfg.use_depth:
+        print(f"      + depth control (scale={knobs['depth_scale']:.2f}, end={knobs['depth_end']:.2f})")
+        depth = extract_depth_control(clip.frames, masks, sigma=knobs["sigma"], device=device)
 
     print(f"[3/4] G: AnimateDiff-ControlNet "
           f"(scale={knobs['controlnet_scale']:.2f}, control_end={knobs['control_end']:.2f})")
@@ -119,6 +125,9 @@ def main() -> None:
         control_end=knobs["control_end"],
         seed=seed,
         size=(w, h),
+        depth_frames=depth,
+        depth_scale=knobs["depth_scale"],
+        depth_end=knobs["depth_end"],
     )
 
     print(f"[4/4] restore to source meta -> {args.output}")

@@ -9,33 +9,44 @@ working:
   long_side: 512
 
 # S: silhouette extraction (SAM 2 + soft gray-based value field).
-# QR-Monster reads mid-gray (128) as "free" and pulls dark/light by distance from gray, so the
-# control image is a *soft, low-contrast* deviation from gray, not a hard white-on-black stencil.
+# QR-Monster v2 reads mid-gray (128) as "free" and pulls dark/light by distance from gray.
+# Operating point found by metric-guided sweep (figure-NCC + CLIP-dog): strong real-luminance
+# structure (value_strength high, low blur) makes cxk clearly legible from afar while the dog
+# stays a natural, recognizable dog up close (the Dalmatian black/white-outfit effect).
 silhouette:
-  amplitude: 95.0         # peak deviation from mid-gray (0..127); imprint contrast
-  value_strength: 0.6     # 0 = soft bright blob; 1 = carry source luminance (Dalmatian effect)
-  feather: 6.0            # mask-edge feather sigma (px) -> soft alpha, no hard outline
-  box_frac: [0.2, 0.05, 0.8, 0.98]   # central seed box on frame 0 (x0,y0,x1,y1)
+  amplitude: 105.0        # peak deviation from mid-gray (0..127); imprint contrast
+  value_strength: 0.9     # ~1 = carry real source luminance structure (Dalmatian effect)
+  feather: 4.0            # mask-edge feather sigma (px) -> soft alpha, no hard outline
 
 # G: AnimateDiff-ControlNet + the temperature->knob schedules.
 generate:
-  steps: 25
-  guidance_scale: 6.5            # lower CFG -> less per-window snap-to-prompt -> steadier scene
+  steps: 28
+  guidance_scale: 7.5
   context_length: 16            # AnimateDiff v3 native window
   context_stride: 2             # FreeNoise overlap (stride < length); smaller = smoother
   noise_type: repeat_context    # shared noise block per window -> stable background
+  qrm_subfolder: v2             # QR-Monster v2 (stronger, gray-blend aware)
   dtype: float16
-  # FreeInit: iterative low-frequency noise reinit for coherence + steady background.
+  # FreeInit: iterative low-freq noise reinit. Gaussian (paper default) preserves texture;
+  # Butterworth over-smoothed into a washed/"crayon" look.
   free_init_iters: 3
-  free_init_order: 4
+  free_init_method: gaussian
   free_init_spatial: 0.25
   free_init_temporal: 0.25
-  # tau -> low-pass sigma:        large (only-from-afar) .. small (more visible)
-  sigma_hi: 13.0
-  sigma_lo: 4.0
-  # tau -> ControlNet scale:      0.7 .. 2.2  (imprint strength)
-  scale_lo: 0.7
-  scale_span: 1.5
-  # tau -> control end fraction:  0.4 .. 0.9  (early steps fix layout, late steps add detail)
-  control_end_lo: 0.4
-  control_end_span: 0.5
+  # Optional 2nd ControlNet (subject depth -> dog posed like cxk). Off: depth darkens the dog
+  # and hurts naturalness; the luminance control alone carries the figure well. Kept available.
+  use_depth: false
+  depth_scale_lo: 0.25
+  depth_scale_span: 0.35
+  depth_end_lo: 0.30
+  depth_end_span: 0.30
+  # tau -> low-pass sigma:        coarse-only (afar) .. sharper (more visible)
+  sigma_hi: 8.0
+  sigma_lo: 3.0
+  # tau -> QR-Monster scale:      1.0 .. 1.92  (imprint strength; tau=0.6 -> ~1.55)
+  scale_lo: 1.0
+  scale_span: 0.92
+  control_start: 0.0
+  # tau -> control end fraction:  0.55 .. 0.88  (early steps fix layout, late steps add fur)
+  control_end_lo: 0.55
+  control_end_span: 0.33

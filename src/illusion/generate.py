@@ -18,12 +18,14 @@ from diffusers import (
     DDIMScheduler,
     MotionAdapter,
 )
+from diffusers.pipelines.controlnet.multicontrolnet import MultiControlNetModel
 from diffusers.pipelines.free_noise_utils import AnimateDiffFreeNoiseMixin
 from PIL import Image
 
 SD15 = "weights/sd15"
 MOTION_ADAPTER = "weights/animatediff-v3"
 CONTROLNET_QRM = "weights/controlnet-qrm-sd15"
+CONTROLNET_DEPTH = "weights/controlnet-depth-sd15"
 
 
 def _patch_freenoise_for_v3() -> None:
@@ -49,33 +51,46 @@ def _patch_freenoise_for_v3() -> None:
 
 @dataclass
 class GenConfig:
-    steps: int = 25
-    guidance_scale: float = 6.5
+    steps: int = 28
+    guidance_scale: float = 7.5
     context_length: int = 16
     context_stride: int = 2  # heavier window overlap -> smoother long-range coherence
     noise_type: str = "repeat_context"  # shared noise block per window -> stable background
+    qrm_subfolder: str = "v2"  # QR-Monster v2 (stronger, gray-blend aware) vs v1 root
     # FreeInit: iterative low-frequency noise reinit -> coherent identity + steady background.
+    # Gaussian is the paper default; Butterworth over-smooths and washes texture ("crayon").
     free_init_iters: int = 3
+    free_init_method: str = "gaussian"
     free_init_order: int = 4
     free_init_spatial: float = 0.25
     free_init_temporal: float = 0.25
+    # Second ControlNet (depth of the source subject) so the dog's coarse SHAPE matches cxk
+    # -> the hidden figure is legible from afar. Single sampling pass (MultiControlNet).
+    use_depth: bool = False
+    depth_scale_lo: float = 0.25
+    depth_scale_span: float = 0.35   # 0.25..0.6
+    depth_end_lo: float = 0.30
+    depth_end_span: float = 0.30     # 0.30..0.60 (structure early, release for natural fur)
     # temperature -> knob schedules
-    sigma_hi: float = 13.0
-    sigma_lo: float = 4.0
-    scale_lo: float = 0.7
-    scale_span: float = 1.5
-    control_end_lo: float = 0.4
-    control_end_span: float = 0.5  # 0.4..0.9: release control for late detail steps (naturalness)
+    sigma_hi: float = 8.0
+    sigma_lo: float = 3.0
+    scale_lo: float = 1.0
+    scale_span: float = 0.92         # 1.0..1.92 QR-Monster imprint strength (tau=0.6 -> ~1.55)
+    control_start: float = 0.0
+    control_end_lo: float = 0.55
+    control_end_span: float = 0.33   # 0.55..0.88
     dtype: str = "float16"
 
 
 def tau_to_knobs(tau: float, cfg: GenConfig) -> dict:
-    """Map illusion temperature in [0,1] to the three monotonic knobs."""
+    """Map illusion temperature in [0,1] to the monotonic knobs (both ControlNets)."""
     tau = float(np.clip(tau, 0.0, 1.0))
     return {
         "sigma": (1 - tau) * cfg.sigma_hi + tau * cfg.sigma_lo,
         "controlnet_scale": cfg.scale_lo + cfg.scale_span * tau,
         "control_end": cfg.control_end_lo + cfg.control_end_span * tau,
+        "depth_scale": cfg.depth_scale_lo + cfg.depth_scale_span * tau,
+        "depth_end": cfg.depth_end_lo + cfg.depth_end_span * tau,
     }
 
 
@@ -87,7 +102,15 @@ class IllusionGenerator:
 
         _patch_freenoise_for_v3()
         adapter = MotionAdapter.from_pretrained(MOTION_ADAPTER, torch_dtype=dtype)
-        controlnet = ControlNetModel.from_pretrained(CONTROLNET_QRM, torch_dtype=dtype)
+        qrm = ControlNetModel.from_pretrained(
+            CONTROLNET_QRM, subfolder=cfg.qrm_subfolder, torch_dtype=dtype
+        )
+        if cfg.use_depth:
+            depth = ControlNetModel.from_pretrained(CONTROLNET_DEPTH, torch_dtype=dtype)
+            controlnet = MultiControlNetModel([qrm, depth])
+        else:
+            controlnet = qrm
+        self.multi = cfg.use_depth
         pipe = AnimateDiffControlNetPipeline.from_pretrained(
             SD15, motion_adapter=adapter, controlnet=controlnet, torch_dtype=dtype
         )
@@ -108,7 +131,7 @@ class IllusionGenerator:
         if cfg.free_init_iters and cfg.free_init_iters > 1:
             pipe.enable_free_init(
                 num_iters=cfg.free_init_iters,
-                method="butterworth",
+                method=cfg.free_init_method,
                 order=cfg.free_init_order,
                 spatial_stop_frequency=cfg.free_init_spatial,
                 temporal_stop_frequency=cfg.free_init_temporal,
@@ -124,11 +147,19 @@ class IllusionGenerator:
         control_end: float,
         seed: int,
         size: tuple[int, int],
+        depth_frames: list[np.ndarray] | None = None,
+        depth_scale: float = 0.0,
+        depth_end: float = 0.5,
     ) -> list[np.ndarray]:
-        """Run one AnimateDiff-ControlNet pass; return RGB uint8 frames."""
+        """Run one AnimateDiff-(Multi)ControlNet pass; return RGB uint8 frames.
+
+        control_frames = QR-Monster luminance control; depth_frames = optional second
+        control imposing the subject's coarse shape. Both are summed inside one sampling
+        loop (MultiControlNet) — a single diffusion pass, no model stacking.
+        """
         w, h = size
         n = len(control_frames)
-        cond = [Image.fromarray(f) for f in control_frames]
+        qrm_cond = [Image.fromarray(f) for f in control_frames]
 
         self.pipe.enable_free_noise(
             context_length=min(self.cfg.context_length, n),
@@ -137,14 +168,26 @@ class IllusionGenerator:
             noise_type=self.cfg.noise_type,
         )
         generator = torch.Generator("cpu").manual_seed(seed)
+
+        if self.multi and depth_frames is not None:
+            cond = [qrm_cond, [Image.fromarray(f) for f in depth_frames]]
+            scale = [float(controlnet_scale), float(depth_scale)]
+            start = [self.cfg.control_start, self.cfg.control_start]
+            end = [float(control_end), float(depth_end)]
+        else:
+            cond = qrm_cond
+            scale = float(controlnet_scale)
+            start = self.cfg.control_start
+            end = float(control_end)
+
         result = self.pipe(
             prompt=prompt,
             negative_prompt=negative_prompt,
             num_frames=n,
             conditioning_frames=cond,
-            controlnet_conditioning_scale=float(controlnet_scale),
-            control_guidance_start=0.0,
-            control_guidance_end=float(control_end),
+            controlnet_conditioning_scale=scale,
+            control_guidance_start=start,
+            control_guidance_end=end,
             num_inference_steps=self.cfg.steps,
             guidance_scale=self.cfg.guidance_scale,
             height=h,

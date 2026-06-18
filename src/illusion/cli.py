@@ -71,6 +71,8 @@ def main() -> None:
     ap.add_argument("--gpu", type=int, default=None, help="CUDA index; auto-picks freest if unset")
     ap.add_argument("--no-enhance", action="store_true",
                     help="use the raw prompt instead of the objective-aligned rewrite")
+    ap.add_argument("--no-postprocess", action="store_true",
+                    help="skip the luminance-deflicker post-pass")
     args = ap.parse_args()
 
     cfg = load_config(args.config)
@@ -143,6 +145,9 @@ def main() -> None:
 
     print(f"[4/4] restore to source meta -> {args.output}")
     out_frames = restore_to_source(gen_frames, clip)
+    if not args.no_postprocess:
+        from .postprocess import deflicker_luminance
+        out_frames = deflicker_luminance(out_frames)
     os.makedirs(os.path.dirname(args.output) or ".", exist_ok=True)
     write_video(args.output, out_frames, fps=clip.source.fps)
 

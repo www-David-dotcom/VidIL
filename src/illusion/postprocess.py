@@ -101,11 +101,12 @@ def main() -> None:
     ap.add_argument("--input", required=True)
     ap.add_argument("--output", required=True)
     ap.add_argument("--reference", default=None, help="optional reference video for palette")
-    ap.add_argument("--no-color", action="store_true")
+    ap.add_argument("--color", action="store_true",
+                    help="also apply MKL color consistency (off by default: it can wash the subject)")
     ap.add_argument("--no-deflicker", action="store_true")
     args = ap.parse_args()
     postprocess(args.input, args.output, args.reference,
-                do_color=not args.no_color, do_deflicker=not args.no_deflicker)
+                do_color=args.color, do_deflicker=not args.no_deflicker)
 
 
 if __name__ == "__main__":

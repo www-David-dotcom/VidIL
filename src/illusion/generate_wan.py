@@ -94,6 +94,50 @@ def make_illusion_callback(z_target, strength: float, end_frac: float, sigma: fl
     return cb
 
 
+def install_factorized(pipe, sigma: float, far_embeds, neg_embeds):
+    """Two-stream Factorized Diffusion (Geng 2024) via a transformer-forward monkeypatch.
+
+    Per call, run the transformer twice: (far) the SOURCE content prompt WITH the cxk VACE
+    control → its LOW-frequency band carries cxk's coarse structure; (near) the target prompt
+    (e.g. a dog) with control scale 0 → a free, natural subject whose HIGH-frequency band
+    carries detail. Return lowpass(far) + highpass(near): a true hybrid (cxk from afar, natural
+    subject up close) where BOTH bands are genuine model predictions. Per-band prompts are the
+    crux: using the same prompt for both makes the far stream fight its own control.
+
+    Linear in the prediction, so it composes with CFG (applied per cond/uncond forward). We
+    detect the uncond forward by identity with ``neg_embeds`` and keep it unchanged there.
+    """
+    import torch
+    import torchvision.transforms.functional as TF
+    tf = pipe.transformer
+    orig = tf.forward
+    k = max(3, int(sigma * 4) | 1)
+
+    def lowpass(x):
+        b, c, t, h, w = x.shape
+        xr = x.permute(0, 2, 1, 3, 4).reshape(b * t, c, h, w)
+        xr = TF.gaussian_blur(xr, kernel_size=[k, k], sigma=[sigma, sigma])
+        return xr.reshape(b, t, c, h, w).permute(0, 2, 1, 3, 4)
+
+    def fwd(*args, **kwargs):
+        enc = kwargs.get("encoder_hidden_states")
+        is_uncond = enc is neg_embeds
+        # far stream: source-content prompt (or neg on uncond) + cxk control ON
+        kw_far = dict(kwargs)
+        if not is_uncond:
+            kw_far["encoder_hidden_states"] = far_embeds
+        far = orig(*args, **kw_far)[0]
+        # near stream: target prompt (unchanged enc) + control OFF
+        kw_near = dict(kwargs)
+        cs = kwargs.get("control_hidden_states_scale", None)
+        kw_near["control_hidden_states_scale"] = (cs * 0) if torch.is_tensor(cs) else 0.0
+        near = orig(*args, **kw_near)[0]
+        return (lowpass(far) + (near - lowpass(near)),)
+
+    tf.forward = fwd
+    return tf, orig
+
+
 def gray_mask(size: tuple[int, int]) -> Image.Image:
     """All-white mask = generate the whole frame, guided by the control video."""
     return Image.new("L", size, 255)
@@ -123,6 +167,11 @@ def main() -> None:
     ap.add_argument("--illusion-strength", type=float, default=0.0, help="0=off; low-freq pull toward target")
     ap.add_argument("--illusion-end", type=float, default=0.6, help="apply for this fraction of early steps")
     ap.add_argument("--illusion-sigma", type=float, default=2.0, help="latent-space low-pass sigma")
+    ap.add_argument("--factorized", action="store_true",
+                    help="two-stream Factorized Diffusion: low band = cxk control, high band = prompt")
+    ap.add_argument("--fact-sigma", type=float, default=1.6, help="latent band-split sigma (factorized)")
+    ap.add_argument("--far-prompt", default=None,
+                    help="source-content prompt for the low band (general; from the VLM in production)")
     ap.add_argument("--steps", type=int, default=30)
     ap.add_argument("--guidance", type=float, default=5.0)
     ap.add_argument("--seed", type=int, default=1234)
@@ -158,9 +207,23 @@ def main() -> None:
     vae = AutoencoderKLWan.from_pretrained(MODEL_DIR, subfolder="vae", torch_dtype=torch.float32)
     pipe = WanVACEPipeline.from_pretrained(MODEL_DIR, vae=vae, torch_dtype=torch.bfloat16)
     pipe.scheduler = UniPCMultistepScheduler.from_config(pipe.scheduler.config, flow_shift=args.flow_shift)
-    # model CPU offload: keep the transformer off-GPU while the VAE encodes (control + illusion
-    # target), so the extra target encode doesn't OOM the 40GB node. Slower but robust.
-    pipe.enable_model_cpu_offload()
+    fact_embeds = None
+    if args.factorized:
+        # Factorized mode runs the transformer twice/step but needs no extra VAE encode, so it
+        # fits with plain .to(cuda); offload's accelerate hooks would conflict with the
+        # forward monkeypatch.
+        pipe.to("cuda")
+        far_text = args.far_prompt or args.prompt
+        near_e, neg_e = pipe.encode_prompt(args.prompt, args.negative, True, 1, device="cuda")
+        far_e, _ = pipe.encode_prompt(far_text, None, False, 1, device="cuda")
+        install_factorized(pipe, args.fact_sigma, far_e, neg_e)
+        fact_embeds = (near_e, neg_e)
+        print(f"[wan] two-stream Factorized Diffusion ON (fact_sigma={args.fact_sigma}); "
+              f"far='{far_text[:60]}'")
+    else:
+        # model CPU offload frees the transformer while the VAE encodes the illusion target,
+        # so the extra encode doesn't OOM the 40GB node.
+        pipe.enable_model_cpu_offload()
     pipe.vae.enable_tiling()
 
     N, ov = args.frames_per_chunk, args.overlap
@@ -187,12 +250,15 @@ def main() -> None:
             z_target = encode_target_latents(pipe, ill_chunk, height, width)
             cb = make_illusion_callback(z_target, args.illusion_strength, args.illusion_end,
                                         args.illusion_sigma, args.steps)
+        text_kw = ({"prompt_embeds": fact_embeds[0], "negative_prompt_embeds": fact_embeds[1]}
+                   if fact_embeds is not None
+                   else {"prompt": args.prompt, "negative_prompt": args.negative})
         result = pipe(
-            prompt=args.prompt, negative_prompt=args.negative,
             video=video, mask=masks, reference_images=ref,
             conditioning_scale=args.cond_scale, height=height, width=width,
             num_frames=N, num_inference_steps=args.steps, guidance_scale=args.guidance,
             generator=gen, callback_on_step_end=cb, callback_on_step_end_tensor_inputs=cb_inputs,
+            **text_kw,
         ).frames[0]
         # Wan returns float [0,1] frames (output_type='np'); convert to uint8 for PIL/imageio.
         result = [np.asarray(f) for f in result]

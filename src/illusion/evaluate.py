@@ -38,7 +38,7 @@ from .video_io import read_source
 
 # Thresholds (see module docstring / research). Tunable — calibrate on a known good/bad pair.
 ILLUSION_PASS = 0.5          # per-frame NCC >= this => hidden structure present
-RECOG_PASS = 0.5             # per-frame CLIP P(subject) >= this => subject recognizable
+RECOG_PASS = 0.75            # per-frame CLIP P(subject) >= this => subject confidently recognizable
 GATE_PASS = 0.7              # clip-level X-CLIP action mass >= this => coherent action
 EVAL_SIGMA = 6.0             # low-pass sigma on the working grid for the "afar" band
 EVAL_DOWN = 128              # downsample side for the afar percept

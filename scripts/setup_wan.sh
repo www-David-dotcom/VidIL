@@ -22,9 +22,15 @@ export TOKENIZERS_PARALLELISM=false
 echo "==> creating $WAN_VENV (python 3.11)"
 uv venv "$WAN_VENV" --python 3.11
 
-echo "==> installing torch + diffusers>=0.33 + transformers>=4.49 into $WAN_VENV"
+echo "==> installing torch (cu121, matches driver 535.x) into $WAN_VENV"
+# Pin a CUDA 12.1 build: the node driver is 535.x (CUDA 12.2 max). The default PyPI torch
+# now ships CUDA 13 wheels, which fail at runtime ("driver too old") on this node.
 uv pip install --python "$WAN_VENV/bin/python" \
-    torch torchvision \
+    --index-url https://download.pytorch.org/whl/cu121 \
+    torch==2.5.1 torchvision==0.20.1
+
+echo "==> installing diffusers>=0.33 + transformers>=4.49 into $WAN_VENV"
+uv pip install --python "$WAN_VENV/bin/python" \
     "diffusers>=0.33" "transformers>=4.49,<5" accelerate safetensors \
     ftfy imageio "imageio-ffmpeg" pillow numpy opencv-python-headless
 

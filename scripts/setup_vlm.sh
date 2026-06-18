@@ -19,9 +19,14 @@ export TOKENIZERS_PARALLELISM=false
 echo "==> creating $VLM_VENV (python 3.11)"
 uv venv "$VLM_VENV" --python 3.11
 
-echo "==> installing torch + transformers>=4.49 + qwen-vl-utils into $VLM_VENV"
+echo "==> installing torch (cu121, matches driver 535.x) into $VLM_VENV"
+# cu121 build: node driver is 535.x; default PyPI torch ships CUDA 13 wheels that fail here.
 uv pip install --python "$VLM_VENV/bin/python" \
-    torch torchvision \
+    --index-url https://download.pytorch.org/whl/cu121 \
+    torch==2.5.1 torchvision==0.20.1
+
+echo "==> installing transformers>=4.49 + qwen-vl-utils into $VLM_VENV"
+uv pip install --python "$VLM_VENV/bin/python" \
     "transformers>=4.49,<5" accelerate safetensors \
     "qwen-vl-utils[decord]" pillow numpy
 

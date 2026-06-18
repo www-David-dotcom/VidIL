@@ -13,7 +13,7 @@ VLM_VENV="${VLM_VENV:-.venv-vlm}"
 VLM_MODEL="${VLM_MODEL:-Qwen/Qwen2.5-VL-7B-Instruct}"
 
 export HF_HUB_DISABLE_XET="${HF_HUB_DISABLE_XET:-1}"
-export HF_HUB_ENABLE_HF_TRANSFER=0
+export HF_HUB_ENABLE_HF_TRANSFER="${HF_HUB_ENABLE_HF_TRANSFER:-1}"  # faster single-connection download
 export TOKENIZERS_PARALLELISM=false
 
 echo "==> creating $VLM_VENV (python 3.11)"
@@ -25,9 +25,9 @@ uv pip install --python "$VLM_VENV/bin/python" \
     --index-url https://download.pytorch.org/whl/cu121 \
     torch==2.5.1 torchvision==0.20.1
 
-echo "==> installing transformers>=4.49 + qwen-vl-utils into $VLM_VENV"
+echo "==> installing transformers>=4.49 + qwen-vl-utils + hf_transfer into $VLM_VENV"
 uv pip install --python "$VLM_VENV/bin/python" \
-    "transformers>=4.49,<5" accelerate safetensors \
+    "transformers>=4.49,<5" accelerate safetensors hf_transfer \
     "qwen-vl-utils[decord]" pillow numpy
 
 echo "==> downloading VLM weights: $VLM_MODEL"

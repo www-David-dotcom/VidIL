@@ -128,10 +128,39 @@ needed. Bounded by time/GPU; only after P1–P4.
 
 ---
 
-## Decision log (filled as research returns)
+## Decision log (research complete 2026-06-18)
 
-- [ ] Video model + control choice (P1) — `RESEARCH PENDING`
-- [ ] Illusion-carrying control modality for that model (P1/P2) — `RESEARCH PENDING`
-- [ ] Compositional-illusion mechanism (P2) — `RESEARCH PENDING`
-- [ ] VLM for prompting (P3) — `RESEARCH PENDING`
-- [ ] Semantic-gate metric suite (P4) — `RESEARCH PENDING`
+- [x] **Video model (P1) = Wan2.1-VACE-1.3B** (`WanVACEPipeline`, diffusers ≥0.33, isolated
+  `.venv-wan`). Native video DiT (full 3-D attention) → real temporal coherence; fits 40 GB
+  (~8 GB). Fallbacks: Wan-VACE-14B (offload), CogVideoX-5B+ControlNet, LTX-Video.
+- [x] **Illusion control (P1/P2) = VACE grayscale control video.** VACE's grayscale mode +
+  mid-gray(128) inpaint convention is mechanically the *same* as our QR-Monster value field,
+  so `silhouette.render_control` output feeds straight in as the per-frame control track.
+  `conditioning_scale` is the illusion-strength dial (analog of the old QR scale ~1.55).
+- [x] **Temporal fixes (P1):** VACE **reference image** (identity anchor) + **clip-overlap
+  conditioning** across 81-frame (4k+1) chunks for 18 s + steady background; **`flow_shift`**
+  (the "model shift" we lacked: 3.0@480p) + optional **FreeLong++** spectral fusion.
+- [x] **Compositional illusion (P2):** luminance-cluster the source into 3–5 regions
+  (k-means on low-pass luma) → per-region grayscale control sub-targets + **cross-attention
+  regional prompting** (each region's phrase attends only in its mask) so different scene
+  elements (clouds/shadow/branches) carry different source parts. Spatial-mask Factorized-
+  Diffusion / MultiDiffusion is the principled engine; SAM2 part-propagation keeps the
+  region→element map temporally stable. Build incrementally *after* P1 lands.
+- [x] **VLM prompting (P3) = Qwen2.5-VL-7B** (isolated `.venv-vlm`, subprocess → prompt JSON;
+  needs transformers≥4.49). Proposes a target scene whose silhouette/luminance/motion match
+  the source; emits structured JSON → `enhance_prompt`. No demo tokens.
+- [x] **Semantic gate (P4) — DONE:** DINOv2 identity + HSV background + RAFT-flow/VideoMAE
+  action, every frame, aggregated to `semantic_gate_pass`. Validated: current demo FAILs
+  (identity 6%, background 2%). This is the acceptance test for P1/P2.
+
+## Build order (autopilot)
+
+1. **[downloading]** `.venv-wan` + Wan-VACE-1.3B; `.venv-vlm` + Qwen2.5-VL-7B.
+2. **Wan-VACE generator** (`generate_wan.py`, runs in `.venv-wan`): feed `render_control`
+   grayscale track + reference frame; chunked 81-frame overlap for 18 s; sweep
+   `conditioning_scale`/`flow_shift`. Acceptance = **semantic gate PASS** + illusion NCC held.
+3. **VLM prompt** (`prompt_vlm.py`, `.venv-vlm` subprocess) → general source→scene JSON.
+4. **Compositional illusion**: region decomposition + per-region control/prompting.
+5. Post-proc / optional fine-tune if a metric plateaus.
+
+Each step: gpustat → run → `evaluate.py` every-frame → log to `WORKLOG.md` → commit.

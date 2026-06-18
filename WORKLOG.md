@@ -72,3 +72,44 @@ Companion to `METHOD.md` (current method) and `PROBLEM.md` (problems & plan).
   `prep_control.py` (cxk control track) → `generate_wan.py` single 81-frame chunk →
   semantic-gate eval (does identity/background drift drop vs the 6%/2% baseline?). Then
   tune `flow_shift`/`cond_scale`, extend to 18 s, wire VLM + compositional illusion.
+
+---
+
+## 2026-06-18 — Entry 3: Wan-VACE works (coherence SOLVED) but grayscale ≠ illusion
+
+**Changes / runs** (Wan-VACE-1.3B, 81-frame chunks, GPU6, flow_shift 3.0, ~44s/gen):
+- env fix landed; `WanVACEPipeline` runs. Fixed a float→uint8 output bug in `generate_wan.py`.
+- 3 control variants × cond_scale, each scored by the semantic gate:
+  1. `render_control` mid-gray field (cs=1.0): bg **100% ok**, identity **91%**, but illusion
+     NCC **−0.01 / 0%**, CLIP-dog 0.83.
+  2. full-frame low-pass grayscale (cs=1.0): control now visibly preserved (studio stripes
+     bleed in), but illusion still absent — cxk is a *small* dark figure in a bright studio,
+     so VACE preserves the *studio*, not cxk.
+  3. subject-emphasized full-contrast figure (cs=1.5 / 2.5): NCC stays ~0/−0.16 AND CLIP-dog
+     **collapses 0.83 → 0.33 → 0.05** — strong control makes a gray cxk-blob, not a dog.
+
+**Result / headline**
+- **Temporal consistency is SOLVED by the video backbone:** background **2%→100%**, identity
+  **6%→~90%**, one coherent dog + steady scene (vs AnimateDiff's black→white→yellow drift).
+- **But Wan-VACE grayscale control does NOT hide a figure.** It *recolors/restyles* a structure;
+  it is not a learned hybrid-image factorizer like QR-Monster. Weak control → free natural dog,
+  no cxk; strong control → gray cxk-shaped blob, not a dog. No "natural-up-close / cxk-from-afar"
+  regime exists from grayscale control alone. cond_scale is a naturalness↔literalness dial, not
+  a hide dial.
+
+**Insight (the crux)**
+- The two properties live in different models: **QR-Monster hides but can't keep temporal
+  identity; Wan-VACE keeps identity but can't hide.** Need to put the *hiding* mechanism on top
+  of the *coherent* backbone, training-free. Candidates:
+  1. **Factorized Diffusion** (Geng 2024) frequency guidance as a `callback_on_step_end` in the
+     Wan flow-matching loop: each step, pull the **low-freq band** of the prediction toward cxk's
+     luminance, leave the **high-freq band** to the dog prompt → a true hybrid image with Wan's
+     coherence. (R1+R2 both pointed here; principled, no training.) ← recommended.
+  2. Wan-VACE **pose/depth** control so the dog's *silhouette* matches cxk (the user's "extract
+     the dog → cxk mask" framing) — risk: a human-posed dog looks unnatural.
+  3. Per-region (compositional) control to distribute cxk's parts across scene elements.
+
+**Next**
+- Implement (1): a Factorized-Diffusion low/high frequency-band guidance callback in
+  `generate_wan.py`, validate on the 81-frame chunk via the gate (need illusion NCC↑ AND
+  CLIP-dog held AND background/identity still OK), then extend to 18 s.

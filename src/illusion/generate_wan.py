@@ -120,7 +120,9 @@ def main() -> None:
             num_frames=N, num_inference_steps=args.steps, guidance_scale=args.guidance,
             generator=gen,
         ).frames[0]
+        # Wan returns float [0,1] frames (output_type='np'); convert to uint8 for PIL/imageio.
         result = [np.asarray(f) for f in result]
+        result = [f if f.dtype == np.uint8 else (f * 255.0).clip(0, 255).astype(np.uint8) for f in result]
         take = result if prev_tail is None else result[ov:]
         out_frames.extend(take[: max(0, min(len(take), n - len(out_frames)))])
         prev_tail = [Image.fromarray(f) for f in result[-ov:]]

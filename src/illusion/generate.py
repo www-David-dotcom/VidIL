@@ -99,7 +99,12 @@ class IllusionGenerator:
         )
         pipe.set_progress_bar_config(disable=True)
         pipe = pipe.to(device)
+        # Long clips push all frames through the 2D UNet/ControlNet path at once; slice + tile the
+        # VAE so decode memory stays flat. Pair with PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
+        # (set in run_demo.sh) to avoid the reserved-but-unallocated fragmentation that OOMs on a
+        # contended shared GPU.
         pipe.enable_vae_slicing()
+        pipe.enable_vae_tiling()
         if cfg.free_init_iters and cfg.free_init_iters > 1:
             pipe.enable_free_init(
                 num_iters=cfg.free_init_iters,

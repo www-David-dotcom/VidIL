@@ -4,6 +4,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# Reclaim reserved-but-unallocated fragmentation; long clips peak ~20GB on the 2D path.
+export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
+
 echo "== GPU check (gpustat) =="
 gpustat || nvidia-smi --query-gpu=index,memory.free,utilization.gpu --format=csv
 

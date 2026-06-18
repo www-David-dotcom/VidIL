@@ -19,6 +19,7 @@ import yaml
 
 from .depth import extract_depth_control
 from .generate import GenConfig, IllusionGenerator, tau_to_knobs
+from .prompt_engineering import enhance_prompt, motion_from_masks
 from .silhouette import SilhouetteParams, propagate_masks, render_control
 from .video_io import read_source, restore_to_source, write_video
 
@@ -68,6 +69,8 @@ def main() -> None:
     ap.add_argument("--working-res", type=int, default=None, help="working long side (px)")
     ap.add_argument("--point", default=None, help="seed click on frame 0 as 'x,y'")
     ap.add_argument("--gpu", type=int, default=None, help="CUDA index; auto-picks freest if unset")
+    ap.add_argument("--no-enhance", action="store_true",
+                    help="use the raw prompt instead of the objective-aligned rewrite")
     args = ap.parse_args()
 
     cfg = load_config(args.config)
@@ -109,6 +112,14 @@ def main() -> None:
           f"amp={sil_params.amplitude:.0f}, value={sil_params.value_strength:.2f})")
     masks = propagate_masks(clip.frames, sil_params, device=device)
     control = [render_control(clip.frames[i], masks[i], sil_params) for i in range(len(clip.frames))]
+
+    if args.no_enhance:
+        prompt, negative = args.prompt, args.negative
+    else:
+        motion = motion_from_masks(masks)
+        prompt, negative = enhance_prompt(args.prompt, motion_hint=motion)
+        print(f"      prompt -> {prompt}")
+
     depth = None
     if gen_cfg.use_depth:
         print(f"      + depth control (scale={knobs['depth_scale']:.2f}, end={knobs['depth_end']:.2f})")
@@ -119,8 +130,8 @@ def main() -> None:
     gen = IllusionGenerator(gen_cfg, device=device)
     gen_frames = gen.generate(
         control_frames=control,
-        prompt=args.prompt,
-        negative_prompt=args.negative,
+        prompt=prompt,
+        negative_prompt=negative,
         controlnet_scale=knobs["controlnet_scale"],
         control_end=knobs["control_end"],
         seed=seed,
@@ -140,8 +151,9 @@ def main() -> None:
         json.dump(
             {
                 "source": args.source,
-                "prompt": args.prompt,
-                "negative": args.negative,
+                "raw_prompt": args.prompt,
+                "prompt": prompt,
+                "negative": negative,
                 "temperature": args.temperature,
                 "knobs": knobs,
                 "seed": seed,

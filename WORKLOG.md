@@ -113,3 +113,42 @@ Companion to `METHOD.md` (current method) and `PROBLEM.md` (problems & plan).
 - Implement (1): a Factorized-Diffusion low/high frequency-band guidance callback in
   `generate_wan.py`, validate on the 81-frame chunk via the gate (need illusion NCC↑ AND
   CLIP-dog held AND background/identity still OK), then extend to 18 s.
+
+---
+
+## 2026-06-18 — Entry 4: frequency guidance imprints cxk but not *naturally*
+
+**Changes**
+- Implemented a latent low-frequency injection callback in `generate_wan.py`
+  (`make_illusion_callback` + `encode_target_latents`): each early denoise step, blend the
+  latent's low band toward the encoded cxk target. Half-res target encode + model-cpu-offload
+  to fit 40GB (full-res target encode OOMs).
+
+**Results** (81-frame chunks, gate-scored)
+- strength 0.5, full-frame gray target → illusion NCC **−0.01 → +0.72 (98% present)** — the
+  hidden cxk IS imprinted. BUT visually the output is the **washed-out cxk target** (dark blob
+  on white), not a dog; CLIP-dog 0.51, identity 41%. The NCC is high because the output *became*
+  cxk, washed out.
+- strength 0.15 / 0.30, mean-centered subject target (no washing) → output **collapses to a
+  small blob** on gray; still not a dog.
+
+**Insight (decisive)**
+- Naive latent low-freq *injection* does not yield a natural hybrid: strong → output = target;
+  weak → blob or no effect. Same failure family as VACE grayscale control (recolor, not hide).
+  **What's missing is the learned prior that reconciles "match this low-freq" with "look natural"
+  — exactly what QR-Monster was trained to do (SD1.5-only).** A single forward pass with a
+  hard low-freq constraint can't both satisfy the constraint and stay a natural dog.
+- The principled fix is **two-stream Factorized Diffusion**: per step run the transformer twice
+  and combine *noise/velocity predictions* by band — low band from a cxk-structure-conditioned
+  pass, high band from the dog-prompt pass — so EACH band is a natural model prediction. This
+  needs a custom Wan denoise loop (not just a post-step callback) and ~2× step compute.
+
+**Status of the two backbones**
+- QR-Monster/AnimateDiff: natural hybrid ✓, temporal identity ✗.
+- Wan-VACE: temporal identity ✓, natural hybrid ✗ (no learned hiding prior).
+- Need to marry them. Options: (A) two-stream Factorized Diffusion in Wan [principled, bigger
+  build]; (B) QR-Monster illusion keyframes → Wan-VACE reference/V2V to enforce coherence
+  [touches "no stacking", but it's one coherent edit pass]; (C) accept Wan coherent dog +
+  pose/depth silhouette match (less Dalmatian-like).
+
+**Next** — flagged to user for a steer (big build / possible rule relaxation). Default lean: (A).

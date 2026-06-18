@@ -36,12 +36,19 @@ import numpy as np
 
 from .video_io import read_source
 
-# Thresholds (see module docstring / research). Tunable.
+# Thresholds (see module docstring / research). Tunable — calibrate on a known good/bad pair.
 ILLUSION_PASS = 0.5          # per-frame NCC >= this => hidden structure present
 RECOG_PASS = 0.5             # per-frame CLIP P(subject) >= this => subject recognizable
 GATE_PASS = 0.7              # clip-level X-CLIP action mass >= this => coherent action
 EVAL_SIGMA = 6.0             # low-pass sigma on the working grid for the "afar" band
 EVAL_DOWN = 128              # downsample side for the afar percept
+# --- semantic gate (every-frame identity / background / action persistence) ---
+ID_REF_PASS = 0.6            # DINOv2 cosine of subject crop to reference embedding
+ID_PREV_PASS = 0.70          # min DINOv2 cosine between consecutive subject crops (no flip)
+BG_REF_PASS = 0.6            # HSV background histogram correlation to frame 0
+BG_PREV_PASS = 0.80          # min background histogram correlation between consecutive frames
+ACTION_STAB_PASS = 0.6       # frac of VideoMAE windows agreeing on the top-1 action
+DIR_CONSIST_FRAC = 0.8       # frac of frames whose dominant flow direction is consistent
 
 
 # --------------------------------------------------------------------------- #
@@ -83,6 +90,14 @@ class EvalResult:
     recog_p: list[float] = field(default_factory=list)
     crayon_p: list[float] = field(default_factory=list)
     gate_score: float | None = None
+    # semantic gate (every-frame)
+    id_to_ref: list[float] = field(default_factory=list)
+    id_to_prev: list[float] = field(default_factory=list)
+    bg_to_ref: list[float] = field(default_factory=list)
+    bg_to_prev: list[float] = field(default_factory=list)
+    dir_consistency: list[float] = field(default_factory=list)
+    action_stability: float | None = None
+    action_conf: float | None = None
 
     def summary(self) -> dict:
         def stats(x, lo_is_good=False):
@@ -98,6 +113,14 @@ class EvalResult:
                 "worst": float(a.max() if lo_is_good else a.min()),
             }
 
+        def frac_ge(x, thr):
+            a = np.asarray([v for v in x if v == v]) if x else np.array([])  # drop NaN
+            return float((a >= thr).mean()) if a.size else None
+
+        def safe_min(x):
+            a = np.asarray([v for v in x if v == v]) if x else np.array([])
+            return float(a.min()) if a.size else None
+
         ill = np.asarray(self.illusion_ncc) if self.illusion_ncc else np.array([])
         recog = np.asarray(self.recog_p) if self.recog_p else np.array([])
         out = {
@@ -109,12 +132,30 @@ class EvalResult:
             "recog_p": stats(self.recog_p),
             "recog_frac_ok": float((recog >= RECOG_PASS).mean()) if recog.size else None,
             "crayon_p": stats(self.crayon_p),
-            "gate_score": self.gate_score,
+            "xclip_action": self.gate_score,
+            # ---- semantic gate ----
+            "identity": {"to_ref": stats(self.id_to_ref), "min_to_prev": safe_min(self.id_to_prev),
+                         "frac_ok": frac_ge(self.id_to_ref, ID_REF_PASS)},
+            "background": {"to_ref": stats(self.bg_to_ref), "min_to_prev": safe_min(self.bg_to_prev),
+                           "frac_ok": frac_ge(self.bg_to_ref, BG_REF_PASS)},
+            "action": {"stability": self.action_stability, "conf": self.action_conf,
+                       "dir_consistency_frac": frac_ge(self.dir_consistency, 0.0)},
         }
+        # Sub-gates: every flagged failure mode must be absent.
+        id_ok = bool(out["identity"]["frac_ok"] and out["identity"]["frac_ok"] >= 0.9
+                     and (out["identity"]["min_to_prev"] or 0) >= ID_PREV_PASS)
+        bg_ok = bool(out["background"]["frac_ok"] and out["background"]["frac_ok"] >= 0.9
+                     and (out["background"]["min_to_prev"] or 0) >= BG_PREV_PASS)
+        act_ok = bool((self.action_stability or 0) >= ACTION_STAB_PASS
+                      and (out["action"]["dir_consistency_frac"] or 0) >= DIR_CONSIST_FRAC
+                      and (self.gate_score or 0) >= GATE_PASS)
         out["verdict"] = {
             "illusion_present": bool(out["illusion_frac_present"] and out["illusion_frac_present"] >= 0.8),
             "subject_recognizable": bool(out["recog_frac_ok"] and out["recog_frac_ok"] >= 0.8),
-            "action_coherent": bool(self.gate_score is not None and self.gate_score >= GATE_PASS),
+            "identity_persistent": id_ok,
+            "background_stable": bg_ok,
+            "action_coherent": act_ok,
+            "semantic_gate_pass": bool(id_ok and bg_ok and act_ok),
         }
         return out
 
@@ -187,8 +228,13 @@ def clip_recognizability(gen: list[np.ndarray], subject: str, device: str) -> tu
     return recog, crayon
 
 
-def raft_warp_error(gen: list[np.ndarray], device: str) -> list[float]:
-    """Per-consecutive-pair optical-flow warp error (lower = more temporally stable)."""
+def raft_flow_metrics(gen: list[np.ndarray], device: str) -> tuple[list, list]:
+    """Per-consecutive-pair optical-flow warp error AND dominant-flow-direction consistency.
+
+    warp_err (lower=stable). dir_consistency = cosine between this pair's dominant flow
+    direction and the previous pair's: coherent action keeps a stable direction (~1),
+    'random popping' flips it (toward -1).
+    """
     import torch
     import torch.nn.functional as F
     from torchvision.models.optical_flow import Raft_Large_Weights, raft_large
@@ -202,7 +248,8 @@ def raft_warp_error(gen: list[np.ndarray], device: str) -> list[float]:
         t = torch.from_numpy(rgb).permute(2, 0, 1).float().to(device) / 127.5 - 1.0
         return t[None]
 
-    errs = []
+    errs, dir_consist = [], []
+    prev_vec = None
     with torch.inference_mode():
         for i in range(len(gen) - 1):
             f0, f1 = to_t(gen[i]), to_t(gen[i + 1])
@@ -214,9 +261,118 @@ def raft_warp_error(gen: list[np.ndarray], device: str) -> list[float]:
             grid[:, 1] = 2 * grid[:, 1] / (H - 1) - 1
             warped = F.grid_sample(f1, grid.permute(0, 2, 3, 1), align_corners=True)
             errs.append(float((warped - f0).abs().mean().item()))
+            vec = flow.mean(dim=(2, 3))[0]  # [2] dominant direction
+            if prev_vec is not None and vec.norm() > 1e-4 and prev_vec.norm() > 1e-4:
+                dir_consist.append(float(torch.cosine_similarity(vec, prev_vec, dim=0)))
+            else:
+                dir_consist.append(1.0)
+            prev_vec = vec
     del raft
     torch.cuda.empty_cache()
-    return errs
+    return errs, dir_consist
+
+
+def subject_identity(gen: list[np.ndarray], masks: list[np.ndarray], device: str,
+                     ref_k: int = 8) -> tuple[list, list]:
+    """DINOv2 cosine of the masked subject crop to a reference embedding and to the previous
+    frame. Catches identity drift (black dog -> white dog -> yellow dog)."""
+    import torch
+    from PIL import Image
+    from transformers import AutoImageProcessor, AutoModel
+
+    proc = AutoImageProcessor.from_pretrained("weights/dinov2-base")
+    net = AutoModel.from_pretrained("weights/dinov2-base").to(device).eval()
+
+    def crop(f, m):
+        ys, xs = np.where(m)
+        if xs.size < 16:
+            return None
+        c = f.copy()
+        c[~m] = 128  # gray out background so the embedding is subject-only
+        return Image.fromarray(c[ys.min():ys.max() + 1, xs.min():xs.max() + 1])
+
+    embs: list = []
+    with torch.inference_mode():
+        for f, m in zip(gen, masks, strict=False):
+            im = crop(f, m)
+            if im is None:
+                embs.append(None)
+                continue
+            x = proc(images=im, return_tensors="pt").to(device)
+            e = net(**x).pooler_output[0]
+            embs.append((e / e.norm()).float().cpu())
+    del net
+    torch.cuda.empty_cache()
+
+    valid = [e for e in embs if e is not None]
+    if not valid:
+        return [], []
+    ref = torch.stack(valid[:ref_k]).mean(0)
+    ref = ref / ref.norm()
+    to_ref, to_prev, prev = [], [], None
+    for e in embs:
+        if e is None:
+            to_ref.append(float("nan"))
+            to_prev.append(float("nan"))
+            continue
+        to_ref.append(float(e @ ref))
+        to_prev.append(1.0 if prev is None else float(e @ prev))
+        prev = e
+    return to_ref, to_prev
+
+
+def background_consistency(gen: list[np.ndarray], masks: list[np.ndarray]) -> tuple[list, list]:
+    """HSV background-histogram correlation to frame 0 and to the previous frame.
+    Catches background drift (grass -> sand)."""
+    def hist(f, m):
+        hsv = cv2.cvtColor(f, cv2.COLOR_RGB2HSV)
+        bg = (~m).astype(np.uint8)
+        h = cv2.calcHist([hsv], [0, 1], bg, [50, 60], [0, 180, 0, 256])
+        return cv2.normalize(h, h).flatten()
+
+    h0 = hist(gen[0], masks[0])
+    prev = h0
+    to_ref, to_prev = [], []
+    for f, m in zip(gen, masks, strict=False):
+        h = hist(f, m)
+        to_ref.append(float(cv2.compareHist(h0, h, cv2.HISTCMP_CORREL)))
+        to_prev.append(float(cv2.compareHist(prev, h, cv2.HISTCMP_CORREL)))
+        prev = h
+    return to_ref, to_prev
+
+
+def action_stability(gen: list[np.ndarray], device: str, win: int = 16, stride: int = 8) -> tuple:
+    """VideoMAE-Kinetics: fraction of sliding windows agreeing on the top-1 action, and mean
+    top-1 confidence. A coherent action stays one class; random popping jumps classes."""
+    from collections import Counter
+
+    import torch
+    from transformers import VideoMAEForVideoClassification, VideoMAEImageProcessor
+
+    m = "MCG-NJU/videomae-base-finetuned-kinetics"
+    try:
+        proc = VideoMAEImageProcessor.from_pretrained(m)
+        net = VideoMAEForVideoClassification.from_pretrained(m).to(device).eval()
+    except Exception as e:
+        print(f"  [gate] VideoMAE unavailable ({e}); skipping action stability")
+        return None, None
+    tops, confs = [], []
+    from PIL import Image
+    with torch.inference_mode():
+        for s in range(0, max(1, len(gen) - win + 1), stride):
+            clip16 = list(gen[s:s + win])
+            if len(clip16) < win:
+                clip16 += [clip16[-1]] * (win - len(clip16))
+            x = proc([Image.fromarray(f) for f in clip16], return_tensors="pt").to(device)
+            p = net(**x).logits.softmax(-1)[0]
+            confs.append(float(p.max()))
+            tops.append(int(p.argmax()))
+    del net
+    torch.cuda.empty_cache()
+    if not tops:
+        return None, None
+    stability = Counter(tops).most_common(1)[0][1] / len(tops)
+    return float(stability), float(np.mean(confs))
 
 
 def xclip_action_gate(path: str, actions: list[str], device: str) -> float | None:
@@ -271,12 +427,12 @@ def write_plots(path: str, res: EvalResult) -> None:
     import matplotlib.pyplot as plt
 
     panels = [("illusion NCC (afar match)", res.illusion_ncc, ILLUSION_PASS),
-              ("flicker MAE (lower=stable)", res.flicker_mae, None),
               ("CLIP P(subject)", res.recog_p, RECOG_PASS),
-              ("CLIP P(crayon/abstract)", res.crayon_p, None)]
-    if res.warp_err:
-        panels[1] = ("RAFT warp err (lower=stable)", res.warp_err, None)
-    fig, axes = plt.subplots(len(panels), 1, figsize=(11, 9), sharex=False)
+              ("identity persistence (DINOv2 to-ref)", res.id_to_ref, ID_REF_PASS),
+              ("identity to-prev (flip detector)", res.id_to_prev, ID_PREV_PASS),
+              ("background consistency (hist to-ref)", res.bg_to_ref, BG_REF_PASS),
+              ("flow direction consistency", res.dir_consistency, 0.0)]
+    fig, axes = plt.subplots(len(panels), 1, figsize=(11, 12), sharex=False)
     for ax, (title, series, thr) in zip(axes, panels, strict=False):
         if series:
             ax.plot(series, lw=0.8)
@@ -296,7 +452,7 @@ def write_plots(path: str, res: EvalResult) -> None:
 def evaluate(generated: str, source: str, out_dir: str, subject: str, actions: list[str],
              working_fps: float = 12.0, working_long_side: int = 512,
              do_raft: bool = True, do_clip: bool = True, do_gate: bool = True,
-             subject_mask: bool = True, device: str = "cuda") -> dict:
+             do_semantic: bool = True, subject_mask: bool = True, device: str = "cuda") -> dict:
     os.makedirs(out_dir, exist_ok=True)
     print(f"[eval] reading generated + source onto {working_long_side}px @ {working_fps}fps grid")
     gclip = read_source(generated, working_fps=working_fps, working_long_side=working_long_side)
@@ -327,30 +483,43 @@ def evaluate(generated: str, source: str, out_dir: str, subject: str, actions: l
         except Exception as e:
             print(f"  [clip] skipped: {e}")
     if do_raft:
-        print("[eval] RAFT warp error ...")
+        print("[eval] RAFT warp error + flow-direction consistency ...")
         try:
-            res.warp_err = raft_warp_error(gen, device)
+            res.warp_err, res.dir_consistency = raft_flow_metrics(gen, device)
         except Exception as e:
             print(f"  [raft] skipped: {e}")
     if do_gate:
         print("[eval] X-CLIP action gate ...")
         res.gate_score = xclip_action_gate(generated, actions, device)
 
+    if do_semantic:
+        print("[eval] semantic gate: SAM2 track on GENERATED subject ...")
+        try:
+            from .silhouette import SilhouetteParams, propagate_masks
+            gen_masks = propagate_masks(gen, SilhouetteParams(), device=device)
+            print("[eval] semantic gate: identity (DINOv2) + background (hist) + action (VideoMAE) ...")
+            res.id_to_ref, res.id_to_prev = subject_identity(gen, gen_masks, device)
+            res.bg_to_ref, res.bg_to_prev = background_consistency(gen, gen_masks)
+            res.action_stability, res.action_conf = action_stability(gen, device)
+        except Exception as e:
+            print(f"  [semantic] skipped: {e}")
+
     print("[eval] writing montage + plots + csv ...")
     write_montage(os.path.join(out_dir, "montage.mp4"), gen, src, res.illusion_ncc, gclip.working_fps)
     write_plots(os.path.join(out_dir, "metrics.png"), res)
+    def cell(series, i):
+        return f"{series[i]:.4f}" if i < len(series) else ""
+
     with open(os.path.join(out_dir, "per_frame.csv"), "w", newline="") as f:
         wr = csv.writer(f)
-        wr.writerow(["frame", "illusion_ncc", "flicker_mae", "warp_err", "recog_p", "crayon_p"])
+        wr.writerow(["frame", "illusion_ncc", "flicker_mae", "warp_err", "recog_p", "crayon_p",
+                     "id_to_ref", "id_to_prev", "bg_to_ref", "bg_to_prev", "dir_consistency"])
         for i in range(n):
-            wr.writerow([
-                i,
-                f"{res.illusion_ncc[i]:.4f}" if i < len(res.illusion_ncc) else "",
-                f"{res.flicker_mae[i]:.4f}" if i < len(res.flicker_mae) else "",
-                f"{res.warp_err[i]:.4f}" if i < len(res.warp_err) else "",
-                f"{res.recog_p[i]:.4f}" if i < len(res.recog_p) else "",
-                f"{res.crayon_p[i]:.4f}" if i < len(res.crayon_p) else "",
-            ])
+            wr.writerow([i, cell(res.illusion_ncc, i), cell(res.flicker_mae, i),
+                         cell(res.warp_err, i), cell(res.recog_p, i), cell(res.crayon_p, i),
+                         cell(res.id_to_ref, i), cell(res.id_to_prev, i),
+                         cell(res.bg_to_ref, i), cell(res.bg_to_prev, i),
+                         cell(res.dir_consistency, i)])
     summary = res.summary()
     with open(os.path.join(out_dir, "summary.json"), "w") as f:
         json.dump(summary, f, indent=2)
@@ -371,8 +540,17 @@ def _fmt(summary: dict) -> str:
         lines.append(f"  CLIP P(subject)   mean={rc['mean']:.3f}  ok={summary['recog_frac_ok']*100:.0f}%  -> {'OK' if v['subject_recognizable'] else 'WEAK'}")
     if summary["crayon_p"]:
         lines.append(f"  CLIP P(crayon)    mean={summary['crayon_p']['mean']:.3f}")
-    if summary["gate_score"] is not None:
-        lines.append(f"  X-CLIP action     {summary['gate_score']:.3f}  -> {'OK' if v['action_coherent'] else 'WEAK'}")
+    if summary.get("xclip_action") is not None:
+        lines.append(f"  X-CLIP action     {summary['xclip_action']:.3f}")
+    lines.append("  --- semantic gate (temporal) ---")
+    idn, bg, act = summary.get("identity"), summary.get("background"), summary.get("action")
+    if idn and idn["to_ref"]:
+        lines.append(f"  identity          to_ref={idn['to_ref']['mean']:.3f}  min_to_prev={idn['min_to_prev']:.3f}  ok={(idn['frac_ok'] or 0)*100:.0f}%  -> {'OK' if v['identity_persistent'] else 'DRIFT'}")
+    if bg and bg["to_ref"]:
+        lines.append(f"  background        to_ref={bg['to_ref']['mean']:.3f}  min_to_prev={bg['min_to_prev']:.3f}  ok={(bg['frac_ok'] or 0)*100:.0f}%  -> {'OK' if v['background_stable'] else 'DRIFT'}")
+    if act and act["stability"] is not None:
+        lines.append(f"  action            stability={act['stability']:.2f}  conf={act['conf']:.2f}  flow_dir_ok={(act['dir_consistency_frac'] or 0)*100:.0f}%  -> {'OK' if v['action_coherent'] else 'INCOHERENT'}")
+    lines.append(f"  ==> SEMANTIC GATE: {'PASS' if v['semantic_gate_pass'] else 'FAIL'}")
     return "\n".join(lines)
 
 
@@ -389,6 +567,7 @@ def main() -> None:
     ap.add_argument("--no-raft", action="store_true")
     ap.add_argument("--no-clip", action="store_true")
     ap.add_argument("--no-gate", action="store_true")
+    ap.add_argument("--no-semantic", action="store_true", help="skip identity/background/action gate")
     ap.add_argument("--no-subject-mask", action="store_true", help="full-frame NCC instead of figure-focused")
     ap.add_argument("--gpu", type=int, default=None)
     args = ap.parse_args()
@@ -401,7 +580,7 @@ def main() -> None:
         subject=args.subject, actions=[a.strip() for a in args.actions.split(",") if a.strip()],
         working_fps=args.working_fps, working_long_side=args.working_res,
         do_raft=not args.no_raft, do_clip=not args.no_clip, do_gate=not args.no_gate,
-        subject_mask=not args.no_subject_mask,
+        do_semantic=not args.no_semantic, subject_mask=not args.no_subject_mask,
     )
     print(f"\n=== eval summary ({args.generated}) ===")
     print(_fmt(summary))

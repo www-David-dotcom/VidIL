@@ -152,3 +152,37 @@ Companion to `METHOD.md` (current method) and `PROBLEM.md` (problems & plan).
   pose/depth silhouette match (less Dalmatian-like).
 
 **Next** — flagged to user for a steer (big build / possible rule relaxation). Default lean: (A).
+
+---
+
+## 2026-06-18 — Entry 5: Factorized plateau → Option B (QR-Monster → Wan coherence)
+
+**Factorized Diffusion (option A) — implemented, plateaued.** Two-stream transformer-forward
+monkeypatch; **per-band prompts are the crux** (far=source/person prompt + cxk control → low
+band; near=dog prompt, control off → high band). Per-stream prompts lifted NCC ~0→+0.42. But a
+full sweep (cond 1.5–2.0 × sigma 2.8–3.5, ±B/W) **plateaus at NCC ~0.47–0.52 / ~50% present**
+with a hard wall: stronger illusion → dog degrades (CLIP↓); and color comes from the near prompt
+so it can't make a clean B/W dog (warm-fur prior fights it). User: switch to option B if tuning
+isn't productive. Judged: not productive → switched.
+
+**Option B (user-approved): proven QR-Monster illusion → Wan-VACE coherence.** Feed the
+iteration-3 QR-Monster illusion video (NCC +0.81, B/W Dalmatian dogs) as a grayscale VACE control
++ a reference frame; Wan re-renders it temporally.
+- cond 1.2: NCC +0.75/100% but inherits the control's drift (identity 23%, bg 32%).
+- **cond 0.5 (best): NCC +0.72 / 100% present, background 2%→100% stable, identity 6%→42%,
+  dog now genuinely BLACK-AND-WHITE** (the user's fix took at low cond). Massive improvement over
+  raw QR-Monster on coherence while keeping a strong illusion.
+- cond 0.3: illusion fades (NCC 0.38).
+
+**Honest state / remaining gap**
+- Option B is the **winning architecture** on the combined objective: strong consistent illusion
+  (NCC +0.72/100%) + B/W dog + stable background, all at once — none of the prior approaches did.
+- BUT visual quality is poor: at the low cond needed, Wan renders a **glitchy/psychedelic
+  background** (the gate calls bg "stable" because it's *consistently* messy) and the dog is only
+  CLIP 0.63; **identity still drifts (42%)** because the grayscale control carries both the
+  illusion AND the QR-Monster per-frame drift, entangled.
+
+**Next levers (for quality + identity):** more steps / higher flow_shift tuning; feed the
+QR-Monster frames as a proper denoise-strength V2V (preserve content, light denoise) instead of
+grayscale control; stronger/multi reference for identity; or option D (fine-tune a Wan hiding
+control). Reported to user for a steer.

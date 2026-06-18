@@ -1,82 +1,22 @@
-# Next iteration — make the illusion natural and coherent
+I'm now very unsatisfied with the current state of the project. I feel like we're not making any progress, and you're not putting in enough effort (for example, I told you to take snapshots every few frames but you just took 4 snapshots out of 2 seconds of video). I think we need to have a serious discussion about how to move forward and what your role in the project should be. I want to see more commitment and dedication from you.
 
-## Status
+# What problems are left
+1. The generated demo is highly inconsistent. To me they're of random backgrounds and very ill-shaped dogs, some real and some crayon-like. 
 
-The full pipeline runs end-to-end (source video + prompt + τ → output video).
-That is the starting point, not the finish line. Three problems are visible by eye
-in the current demo.
+2. I do not know the "semantics" the generated video. For example, if I just put the video to another person who does not know the project, he could not even understand what the video is about. All he could see were random dog pictures concatenated together.
 
-## Problems observed
+3. Although we have a better mask (grayscale images) now, the mask is too vague. Look at the `Dalmation.png` in the `demo` folder. Although it's not of the same resolution as the original `cxk_basketball_screenshot.jpg`, but at least, if we extract the dog from the illusion image, we get a similar mask as the one aligned with the motion of `cxk`. But now, the illusion is too vague that I cannot even see `cxk` from the demo video you've generated!
 
-1. **The dog is ill-shaped.** On some frames it does not read as a dog at all.
-2. **No semantic consistency / no story.** Even when individual frames look like a
-   dog, the video does not hang together: it plays like a random concatenation of
-   dog pictures placed where cxk is. The background also keeps changing and is
-   monotone, with no narrative.
-3. **The mask is too strong (the core misunderstanding of "illusion").**
+# Restrictions to be unleashed
+To reach better performance, some of the restrictions before are cancelled:
 
-   Look at `demo/Dalmatian.png`. Why does it read as a dog in a *natural* pose up
-   close, yet still resolve into Cai Xukun from afar? Because the illusion reuses
-   the dog's own features: cxk's head becomes one flicked-up black ear, his body
-   becomes the dog's facial streak, his feet become a black streak on the dog's
-   body. The source is suggested, not copied.
+1. You do not have to be "code-simplicity" first. Follow the "functionality-and-performance-first" principle. If you think a certain code structure is more efficient, even if it's more complex, you can go for it. 
 
-   Our white, hard-bounded binary mask does the opposite. It forces the dog into cxk's literal pose —
-   white belly facing the viewer, two white legs standing awkwardly apart, exactly
-   how cxk stands. That is not a natural dog.
+2. You need to deep dive on better feature extractor choice (I told you, color, keypoints, etc.) and a better video generation model. Actively search for github, arxiv, huggingface, etc. As the demo video is about 18 secs (a bit long), search for ways to improve long-video coherence.
 
-   **Key principle:** an illusion does **not** fully represent the hidden subject.
-   The hidden subject is a *ghost* — transparent, seen-through, far vaguer than a
-   silhouette. It should bias the coarse structure, not dictate the pose.
+3. Add evaluation metrics. For example, illusion consistency, e.g. we should get similar features if we extract the corresponding generated frames and the original video frames (i.e. the illusion cannot disappear). Another necesity is semantic gate. Add some evaluation metrics/models to evaluate whether the whole video is at the same-background, with the subjective in the video doing a human-distinguishable thing instead of randomly popping out. For evaluation, now I ask you to compare EVERY FRAME.
 
-## The two focuses for this iteration
+4. You can also try to use some post-processing techniques to improve the quality of the generated video, such as video stabilization, color correction, etc. Also, try fine-tuning based on the evaluation metrics you've added above.
 
-### 1. Diversity of "mask" (the control signal)
 
-The binary mask makes the illusion rigid: the dog is forced onto cxk's exact pose
-and motion, producing a stiff, unnatural result. Replace/augment it with control
-signals that capture the *essence* of the motion without over-constraining shape:
-
-- **Color** — note the Dalmatian is black-and-white *because cxk wears a
-  black-and-white outfit*. Source color/luminance can carry the hidden structure
-  far more gently than a hard mask.
-- **Keypoints / coarse pose** — sparse, suggestive rather than a filled region.
-- Other low-/mid-frequency representations that hint at structure without carving
-  a body outline.
-
-Goal: the hidden subject biases coarse structure softly (the "ghost"), leaving the
-generator free to render a *natural* dog.
-
-### 2. Semantic consistency
-
-The output must read as a clear story told by the text prompt — subject **and**
-background. The background is part of the illusion, not filler:
-
-- A coherent, prompt-consistent scene over the whole clip (no monotone, no
-  per-window drift).
-- The background can *carry* the hidden structure while keeping the surface
-  natural. Example: a prompt of a scene with **pavilions** could let the pavilions
-  implicitly form the hidden person's body — the facade stays natural while the
-  illusion lives in the layout.
-
-## How to evaluate
-
-- **Do not judge from a single sweep image.** Snapshot frames at regular intervals
-  (every few frames, frequently) and inspect whether the video is actually
-  improving across the change.
-- **Delete all snapshot/test artifacts once they've served their purpose.**
-
-## Method priority
-
-1. **Training-free first.** Add techniques, algorithms, or additional pretrained
-   models if needed. Search GitHub, Hugging Face, and arXiv for state-of-the-art in
-   **video generation, video editing, and video inpainting**, and adopt what fits.
-2. **Fine-tuning only if training-free cannot deliver.** First decide what training
-   *objective* would satisfy the demands above. Any training is **bounded by time
-   and GPU budget** — keep it short and justified.
-
-## Autopilot rules (unchanged)
-
-- Run `gpustat` before **every** GPU run; launch only on a near-idle GPU.
-- Use parallelism if you run training.
-- Commit on important changes.
+Start an autopilot session on the cluster and implement the above changes. I want to see significant improvements in the next demo video. Let's aim for a more coherent and visually appealing result that clearly conveys the intended illusion. Self-evaluate and self-iterate till success. Before every gpu run check `gpustat` to put work on near-idle GPUs. Keep me updated on the progress and let me know if you encounter any issues or need further guidance.

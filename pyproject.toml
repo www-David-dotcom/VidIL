@@ -41,8 +41,9 @@ dependencies = [
     "pyyaml",
     "tqdm",
     "rich",
-    # Optional eval (tau trade-off curve)
+    # Evaluation (every-frame metrics) & post-processing
     "matplotlib",
+    "color-matcher",
 ]
 
 [dependency-groups]

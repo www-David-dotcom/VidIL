@@ -72,6 +72,26 @@ monotone-background video.
 - [x] Re-ran the full τ sweep (0.4 / 0.6 / 0.8) with the new pipeline; naturalness holds across
   the whole range. Operating point: amp 95, τ=0.6 → scale 1.6 / control_end 0.70 / σ 7.6.
 
+### Iteration 3 — eval-driven revival (`feat/ghost-illusion`)
+`prompt.md` rewrite: Iteration 2 made the illusion **invisible** (over-corrected to "ghost").
+Demands: rigorous **every-frame** eval, a clearly-legible hidden figure, better feature
+extractor / video model, post-processing, prompt preprocessing.
+- [x] **Every-frame evaluation** (`evaluate.py`): figure-NCC (illusion present), CLIP
+  recognizability/crayon, RAFT warp-err + flicker, X-CLIP action gate; montage video + CSV + plots.
+- [x] **Revived the illusion** via metric-guided sweep: figure-NCC **−0.45 → +0.82 (0% → 100%
+  present)**, CLIP-dog ~0.85, crayon ~0.1. QR-Monster **v2**, strong low-blur luminance control
+  (amp 105 / value 0.9 / σ 5 / scale 1.55), FreeInit **Gaussian**. Dogs come out black-and-white
+  (the Dalmatian effect). Operating point in `configs/illusion.yaml`.
+- [x] **Feature extractors:** optional depth 2nd ControlNet (`depth.py`, single-pass MultiControlNet)
+  — assessed, off by default (darkens dog). Luminance control alone carries the figure.
+- [x] **Prompt preprocessing** (`prompt_engineering.py`): objective-aligned rewrite, motion verbs
+  from the source silhouette; on by default in the CLI.
+- [x] **Post-processing** (`postprocess.py`): luminance deflicker (flicker MAE −½, CLIP cost ~0)
+  auto-applied in the CLI; MKL color consistency opt-in.
+- [~] **Better video model (Wan2.1-VACE):** researched and **deferred** — "crayon" was a control-
+  strength artifact (now crayon ~0.1, not a capacity ceiling), so the 30 GB model swap isn't
+  warranted. Documented as the next step if higher per-frame fidelity is needed.
+
 ---
 
 ## 4. The one user control — τ

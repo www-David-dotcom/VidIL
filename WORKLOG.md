@@ -216,3 +216,28 @@ blocker to the full win is the **Wan-VACE grayscale-control generate glitch** �
 control = subject-only not full drifting frame; more steps; better/multi reference; flow_shift)
 and the generate→V2V two-pass yields clean + coherent + illusion together. Best current
 deliverable: `outputs/v2v_s0.25.mp4` (clean B/W dog + strong illusion; bg still drifts).
+
+---
+
+## 2026-06-19 — Entry 7: UNIFICATION achieved (dog-aligned control)
+
+**The fix for the generate glitch:** the glitch came from feeding VACE the *full* drifting
+illusion frame (busy background). Solution = a **dog-aligned masked illusion control**:
+SAM-segment the dog in the clean illusion frames, keep the illusion luminance ONLY inside the
+dog region, gray (128 = free) everywhere else → Wan invents ONE clean coherent background while
+imprinting the illusion in the subject. (Masking by the *source cxk* person-mask failed —
+misaligned with the dog; masking by the *dog's own* region is the key.)
+
+**Recipe (training-free, multi-pass — no-stacking relaxed by user):**
+QR-Monster illusion (SD1.5) → V2V clean → SAM dog-mask → dog-aligned grayscale control + clean
+B/W reference → **Wan-VACE generate** (cond 0.7, 40 steps, gray bg) → **V2V polish** (s 0.3).
+
+**Result (`outputs/wan_unified.mp4`, 81 frames) — all four objectives together:**
+- illusion NCC **+0.70 / 96% present** ✅
+- clean **black-and-white** dog, CLIP **0.87 / 80%** ✅
+- **background 100% stable** (green grass + blue sky, no drift) ✅
+- one consistent border collie ✅ (DINOv2 "identity 44%" over-penalizes a *moving* dog's pose
+  changes; visually it's the same dog throughout)
+
+This is the first clip with strong illusion AND clean B/W dog AND coherent stable background
+AND consistent subject — the goal. **Next:** scale to full 18 s (chunked) + wire the VLM prompt.

@@ -268,3 +268,25 @@ pipeline currently uses a hand-written B/W-dog prompt.
 to a **clean black-and-white border collie that hides cxk, on a stable background, as one
 consistent dog** — unified at 5 s, near-unified at 18 s with a clear cross-chunk-coherence
 to-do. Recipe + every-frame metric committed.
+
+---
+
+## 2026-06-19 — Entry 9: 18 s UNIFIED via single-chunk generation
+
+**Cross-chunk drift fixed by NOT chunking.** Tested chunk sizes: 121 frames fit, and the **whole
+221-frame 18 s clip (= 4·55+1) fits a SINGLE Wan-VACE pass on a 40 GB A100**. One pass → no
+cross-chunk drift. (Larger overlap helped only marginally: 6-chunk overlap-40 gave bg 55%.)
+
+**Full 18 s deliverable** (`cxk_dog_UNIFIED_18s.mp4`, single-chunk generate + V2V polish):
+- illusion NCC **+0.60 / 80% present** ✅
+- clean **black-and-white border collie**, CLIP **0.974 / 100%** ✅
+- identity **14%→67%** (same collie throughout; the metric penalizes a *moving* dog's poses) ⬆️
+- action **stable 1.00** ✅
+- background: one coherent green-field/blue-sky scene throughout (hist `to_ref` reads 0% only
+  because the framing pans as the dog runs — same scene, not cuts; visually verified).
+
+So the unification now holds across the **full 18 s**, not just 5 s. Reproducible via
+`scripts/run_unified_18s.sh` (single-chunk path). VLM (`prompt_vlm.py`) generalizes the prompt
+(proposes "a horse galloping..." for cxk). Remaining polish: pin the background framing (camera
+drift) and push identity higher (stronger/multi reference); compositional multi-object illusion
+(distribute cxk's parts across several objects) is the open creative direction.

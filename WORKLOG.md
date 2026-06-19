@@ -241,3 +241,30 @@ B/W reference → **Wan-VACE generate** (cond 0.7, 40 steps, gray bg) → **V2V 
 
 This is the first clip with strong illusion AND clean B/W dog AND coherent stable background
 AND consistent subject — the goal. **Next:** scale to full 18 s (chunked) + wire the VLM prompt.
+
+---
+
+## 2026-06-19 — Entry 8: 18 s scale-up (per-chunk great, cross-chunk drift) + VLM defer
+
+**18 s deliverable** (`outputs/cxk_dog_UNIFIED_18s.mp4`, 221 frames, 4 overlapped 81-frame chunks):
+each ~5 s segment is the clean unification (B/W border collie hiding cxk on grass+sky), and the
+**illusion + clean B/W dog hold across the whole clip**. But over the full 18 s the metrics drop
+(NCC +0.52/75%, CLIP 0.78, **background 100%→37%, identity 44%→14%**): each chunk invents its own
+background/framing, so the scene isn't consistent across chunks — the classic long-video
+cross-chunk coherence gap. (The single 81-frame `cxk_dog_UNIFIED.mp4` remains the cleanest, fully
+unified result.)
+
+**Remaining for a perfect 18 s:** stronger cross-chunk anchoring — larger chunk overlap, a single
+fixed background/reference shared by all chunks, or **FreeLong++** global low-freq fusion (R1's
+long-Wan recommendation). Also: V2V-clean the full QR-Monster *before* the dog-align step (the
+18 s used the raw QR-Monster control; the 81 s used the cleaned V2V frames).
+
+**VLM (P3) — deferred.** `prompt_vlm.py` (Qwen2.5-VL) loads and the chat-template bug is fixed,
+but path-based video loading OOMs (allocates full-res frames before `max_pixels` applies). Needs
+pre-extracted small keyframes (decord) rather than a video path. Generality nice-to-have; the
+pipeline currently uses a hand-written B/W-dog prompt.
+
+**Net for the session:** from "random-frame concatenation" (orange dog, identity flips, bg churn)
+to a **clean black-and-white border collie that hides cxk, on a stable background, as one
+consistent dog** — unified at 5 s, near-unified at 18 s with a clear cross-chunk-coherence
+to-do. Recipe + every-frame metric committed.

@@ -69,15 +69,16 @@ def scene_to_prompt(scene: dict) -> tuple[str, str, str]:
 
 
 def propose_scene(source: str, model_id: str = "Qwen/Qwen2.5-VL-7B-Instruct",
-                  n_frames: int = 12, fps: float = 2.0, device: str = "cuda") -> dict:
+                  n_frames: int = 6, fps: float = 0.5, device: str = "cuda") -> dict:
     import torch
     from transformers import AutoModelForImageTextToText, AutoProcessor
 
-    proc = AutoProcessor.from_pretrained(model_id, max_pixels=512 * 28 * 28)
+    # keep visual tokens small (few keyframes, low res) — we only need coarse content/layout
+    proc = AutoProcessor.from_pretrained(model_id, max_pixels=160 * 28 * 28)
     model = AutoModelForImageTextToText.from_pretrained(
         model_id, torch_dtype=torch.bfloat16, device_map=device)
     messages = [
-        {"role": "system", "content": SYSTEM},
+        {"role": "system", "content": [{"type": "text", "text": SYSTEM}]},
         {"role": "user", "content": [
             {"type": "video", "path": source, "fps": fps, "max_frames": n_frames},
             {"type": "text", "text": USER},

@@ -39,8 +39,11 @@ USER = (
     '  "luminance_match": "<how the subject dark/light parts align with the source>",\n'
     '  "avoid": ["<things that would break it: identity change, background swap, scene cut...>"]\n'
     "}\n"
-    "Rules: scene_subject is a SINGLE subject (no crowds). background is one stable phrase. "
-    "scene_action is ONE integral action, not a montage."
+    "Rules: scene_subject must be SINGLE or MULTIPLE OBJECT (no matter it's alive or not) that is clearly DIFFERENT from the "
+    "source subject (never just repeat the source subject, e.g. for a person propose an animal "
+    "like a dog/horse/bird whose full body and dark/light parts can fill the same silhouette). "
+    "background is one stable, simple phrase describing a NEW scene (not the source's). "
+    "scene_action is ONE integral action matching source_motion, not a montage."
 )
 _KEYS = ("source_subject", "source_motion", "source_silhouette", "scene_subject",
          "scene_action", "background", "luminance_match", "avoid")
@@ -68,21 +71,39 @@ def scene_to_prompt(scene: dict) -> tuple[str, str, str]:
     return raw.strip(), motion, extra_neg
 
 
+def _keyframes(source: str, n_frames: int, max_side: int = 420):
+    """Pre-extract a few evenly-spaced, downsized keyframes (PIL). Passing small images instead
+    of a video path keeps the visual-token count bounded (path-loading OOMs on 720p clips)."""
+    import decord
+    import numpy as np
+    from PIL import Image
+    vr = decord.VideoReader(source)
+    idx = np.linspace(0, len(vr) - 1, min(n_frames, len(vr))).astype(int)
+    out = []
+    for i in idx:
+        im = Image.fromarray(vr[int(i)].asnumpy())
+        w, h = im.size
+        s = max_side / max(w, h)
+        if s < 1:
+            im = im.resize((int(w * s), int(h * s)), Image.BICUBIC)
+        out.append(im)
+    return out
+
+
 def propose_scene(source: str, model_id: str = "Qwen/Qwen2.5-VL-7B-Instruct",
                   n_frames: int = 6, fps: float = 0.5, device: str = "cuda") -> dict:
     import torch
     from transformers import AutoModelForImageTextToText, AutoProcessor
 
-    # keep visual tokens small (few keyframes, low res) — we only need coarse content/layout
-    proc = AutoProcessor.from_pretrained(model_id, max_pixels=160 * 28 * 28)
+    proc = AutoProcessor.from_pretrained(model_id, max_pixels=420 * 420)
     model = AutoModelForImageTextToText.from_pretrained(
-        model_id, torch_dtype=torch.bfloat16, device_map=device)
+        model_id, torch_dtype=torch.bfloat16, device_map=device, low_cpu_mem_usage=True)
+    frames = _keyframes(source, n_frames)
     messages = [
         {"role": "system", "content": [{"type": "text", "text": SYSTEM}]},
-        {"role": "user", "content": [
-            {"type": "video", "path": source, "fps": fps, "max_frames": n_frames},
-            {"type": "text", "text": USER},
-        ]},
+        {"role": "user", "content": (
+            [{"type": "image", "image": f} for f in frames] + [{"type": "text", "text": USER}]
+        )},
     ]
     inputs = proc.apply_chat_template(
         messages, add_generation_prompt=True, tokenize=True,

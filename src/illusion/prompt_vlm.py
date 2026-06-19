@@ -1,17 +1,17 @@
-"""General source-video -> target-scene prompt proposer (VLM).
+"""VLM prompt REINFORCER (replaces the hardcoded prompt_engineering.py).
 
-Replaces the demo-specific, hardcoded prompt heuristics: a small vision-language model
-(Qwen2.5-VL) watches the SOURCE video and proposes a target scene whose subject's
-silhouette / luminance layout / motion can occupy the source subject's region — for ANY
-source, with no baked-in subject.
+A small vision-language model (Qwen2.5-VL) watches the SOURCE video and rewrites the
+**user's own prompt** to fit the illusion objective — full-body subject, a motion matching
+the source, a simple stable background, photoreal, with luminance alignment — only filling
+in what the user left vague/inconsistent. It does NOT invent or swap the user's subject; it
+is a preprocessing tool, not a scene generator.
 
 Runs in the ISOLATED `.venv-vlm` (transformers>=4.49, conflicts with the generator's
 4.46.3). Invoked as a subprocess that writes a JSON; `scene_to_prompt` (pure-python, no
-heavy imports) is importable from the main venv to map that JSON into the generator's
-prompt + negatives. No silent fallback: invalid output raises.
+heavy imports) maps that JSON into (refined_prompt, motion, negatives). No silent fallback.
 
   .venv-vlm/bin/python -m src.illusion.prompt_vlm --source demo/cxk_basketball.mp4 \
-      --out outputs/scene.json --gpu N
+      --prompt "a dog" --out outputs/prompt.json --gpu N
 """
 from __future__ import annotations
 
@@ -21,32 +21,34 @@ import os
 import re
 
 SYSTEM = (
-    "You are a scene-design assistant for a hybrid-image video illusion. The illusion "
-    "overlays a NEW subject onto a SOURCE video so that up close the result is a natural "
-    "scene, but from afar (blurred + downsized) its coarse bright/dark layout still matches "
-    "the source. Propose a target scene whose MAIN SUBJECT can fill the source subject's "
-    "silhouette and luminance layout while performing the SAME kind of motion."
+    "You REINFORCE a user's text prompt for a hybrid-image video illusion (a normal scene up "
+    "close; from afar its coarse bright/dark layout matches a SOURCE video). You do NOT invent "
+    "or change the user's chosen subject — you keep it and rewrite the prompt so it fits the "
+    "illusion objective: a FULL-BODY subject doing a motion that matches the source's motion, on "
+    "a SIMPLE, STABLE, unchanging background, photorealistic and detailed, with the subject's "
+    "dark/light parts aligned to the source's. Only fill in what the user left vague or "
+    "inconsistent; never replace their subject or add unrelated subjects."
 )
 USER = (
-    "Watch this video and answer ONLY with JSON, no prose:\n"
-    "{\n"
-    '  "source_subject": "<the main moving subject>",\n'
-    '  "source_motion": "<dominant motion: vertical/horizontal, dynamic/static>",\n'
+    "The user's prompt is: \"{user_prompt}\"\n"
+    "Watch the source video and answer ONLY with JSON, no prose:\n"
+    "{{\n"
+    '  "source_motion": "<dominant source motion: vertical/horizontal, dynamic/static>",\n'
     '  "source_silhouette": "<tall/wide, compact/spread; where bright vs dark regions sit>",\n'
-    '  "scene_subject": "<ONE natural subject whose full body can occupy that silhouette and do that motion>",\n'
-    '  "scene_action": "<a single coherent action matching source_motion>",\n'
-    '  "background": "<simple, stable, uncluttered background that stays the SAME all video>",\n'
-    '  "luminance_match": "<how the subject dark/light parts align with the source>",\n'
-    '  "avoid": ["<things that would break it: identity change, background swap, scene cut...>"]\n'
-    "}\n"
-    "Rules: scene_subject must be SINGLE or MULTIPLE OBJECT (no matter it's alive or not) that is clearly DIFFERENT from the "
-    "source subject (never just repeat the source subject, e.g. for a person propose an animal "
-    "like a dog/horse/bird whose full body and dark/light parts can fill the same silhouette). "
-    "background is one stable, simple phrase describing a NEW scene (not the source's). "
-    "scene_action is ONE integral action matching source_motion, not a montage."
+    '  "refined_prompt": "<ONE rich sentence>",\n'
+    '  "luminance_match": "<how the subject dark/light parts should align with the source>",\n'
+    '  "negative": ["<terms to avoid: changing background, camera motion, scene cut, '
+    'multiple subjects, deformed>"]\n'
+    "}}\n"
+    "refined_prompt MUST be one sentence containing ALL of: (1) the user's subject (kept "
+    "verbatim, never swapped), (2) the phrase 'full body', (3) a single dynamic action matching "
+    "source_motion, (4) a simple stable unchanging background, (5) 'photorealistic, highly "
+    "detailed'. Do NOT add extra objects (no balls, toys, people). "
+    'Example for user prompt "a dog" + a vertically-jumping source: "a full body black and white '
+    'dog leaping and bounding dynamically across a plain grassy field under a clear blue sky, '
+    'static camera, photorealistic, highly detailed fur".'
 )
-_KEYS = ("source_subject", "source_motion", "source_silhouette", "scene_subject",
-         "scene_action", "background", "luminance_match", "avoid")
+_KEYS = ("source_motion", "source_silhouette", "refined_prompt", "luminance_match", "negative")
 
 
 def _parse_json(raw: str) -> dict:
@@ -63,12 +65,15 @@ def _parse_json(raw: str) -> dict:
 
 
 def scene_to_prompt(scene: dict) -> tuple[str, str, str]:
-    """Map the VLM scene JSON -> (raw_prompt, motion_hint, extra_negatives). Pure python."""
-    raw = f"{scene['scene_subject']} {scene['scene_action']}, {scene['background']}"
-    motion = str(scene.get("scene_action", "")).strip()
-    avoid = scene.get("avoid") or []
-    extra_neg = ", ".join(str(a) for a in avoid)
-    return raw.strip(), motion, extra_neg
+    """Map the VLM JSON -> (refined_prompt, motion_hint, extra_negatives). Pure python.
+
+    The VLM REINFORCES the user's prompt (keeps their subject); refined_prompt is the final
+    objective-aligned positive prompt for the generator."""
+    refined = str(scene["refined_prompt"]).strip()
+    motion = str(scene.get("source_motion", "")).strip()
+    neg = scene.get("negative") or []
+    extra_neg = ", ".join(str(a) for a in neg)
+    return refined, motion, extra_neg
 
 
 def _keyframes(source: str, n_frames: int, max_side: int = 420):
@@ -90,8 +95,9 @@ def _keyframes(source: str, n_frames: int, max_side: int = 420):
     return out
 
 
-def propose_scene(source: str, model_id: str = "Qwen/Qwen2.5-VL-7B-Instruct",
-                  n_frames: int = 6, fps: float = 0.5, device: str = "cuda") -> dict:
+def reinforce_prompt(source: str, user_prompt: str,
+                     model_id: str = "Qwen/Qwen2.5-VL-7B-Instruct",
+                     n_frames: int = 6, device: str = "cuda") -> dict:
     import torch
     from transformers import AutoModelForImageTextToText, AutoProcessor
 
@@ -102,7 +108,8 @@ def propose_scene(source: str, model_id: str = "Qwen/Qwen2.5-VL-7B-Instruct",
     messages = [
         {"role": "system", "content": [{"type": "text", "text": SYSTEM}]},
         {"role": "user", "content": (
-            [{"type": "image", "image": f} for f in frames] + [{"type": "text", "text": USER}]
+            [{"type": "image", "image": f} for f in frames]
+            + [{"type": "text", "text": USER.format(user_prompt=user_prompt)}]
         )},
     ]
     inputs = proc.apply_chat_template(
@@ -117,18 +124,19 @@ def propose_scene(source: str, model_id: str = "Qwen/Qwen2.5-VL-7B-Instruct",
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="VLM source-video -> target-scene prompt JSON")
+    ap = argparse.ArgumentParser(description="VLM prompt reinforcer (keeps the user's subject)")
     ap.add_argument("--source", required=True)
+    ap.add_argument("--prompt", required=True, help="the user's raw prompt to reinforce")
     ap.add_argument("--out", required=True)
     ap.add_argument("--model", default="Qwen/Qwen2.5-VL-7B-Instruct")
-    ap.add_argument("--n-frames", type=int, default=12)
+    ap.add_argument("--n-frames", type=int, default=6)
     ap.add_argument("--gpu", type=int, default=None)
     args = ap.parse_args()
     if args.gpu is not None:
         os.environ["CUDA_VISIBLE_DEVICES"] = str(args.gpu)
-    scene = propose_scene(args.source, args.model, n_frames=args.n_frames)
+    scene = reinforce_prompt(args.source, args.prompt, args.model, n_frames=args.n_frames)
     json.dump(scene, open(args.out, "w"), indent=2)
-    print(f"[vlm] wrote scene proposal -> {args.out}")
+    print(f"[vlm] wrote reinforced prompt -> {args.out}")
     print(json.dumps(scene, indent=2))
 
 

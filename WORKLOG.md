@@ -186,3 +186,33 @@ iteration-3 QR-Monster illusion video (NCC +0.81, B/W Dalmatian dogs) as a grays
 QR-Monster frames as a proper denoise-strength V2V (preserve content, light denoise) instead of
 grayscale control; stronger/multi reference for identity; or option D (fine-tune a Wan hiding
 control). Reported to user for a steer.
+
+---
+
+## 2026-06-19 — Entry 6: Wan V2V cleanup (user-approved recommendation)
+
+**Change.** `generate_wan_v2v.py`: SDEdit V2V via `WanVideoToVideoPipeline` (needed the BASE
+Wan2.1-T2V-1.3B transformer — the VACE transformer requires control inputs; downloaded its
+transformer, reuse the VACE VAE/text-encoder). Feed the QR-Monster illusion frames, denoise at
+`--strength`.
+
+**Results** (81-frame, gate-scored):
+- **Direct V2V s=0.25: illusion NCC +0.76/100%, CLEAN black-and-white dog CLIP 0.94/95%** — the
+  recommendation fixed *quality* (no glitch; the user's B/W fully landed). But bg 4% / identity
+  10%: low-strength V2V *preserves* the QR-Monster per-frame drift.
+- s=0.40/0.55/0.70/0.85: dog stays decent, illusion fades with strength; **background never
+  improves (stays ~4%)** — V2V has no reference, so it cannot invent ONE coherent background.
+- **Two-pass (Option-B-generate → V2V-clean): illusion +0.72/100%, bg 100%, identity 6%→79%**,
+  but dog CLIP 0.36 (glitchy generate base limits recoverable quality).
+
+**Solution-space map (each gets 3 of 4: illusion / clean-dog / coherent-bg / coherent-identity):**
+- Direct V2V (s≈0.25): illusion ✓, clean dog ✓, bg ✗, identity ✗.
+- Two-pass: illusion ✓, coherent bg ✓, identity ✓(79%), clean dog ✗.
+- Factorized: illusion ~(0.5), clean-ish dog ✓, coherence ✓ — illusion too weak.
+
+**Crux confirmed.** Coherent background **requires the reference-anchored generate path** (V2V
+can't invent one); clean dog **requires V2V / a non-glitchy generate**. The single remaining
+blocker to the full win is the **Wan-VACE grayscale-control generate glitch** — fix that (cleaner
+control = subject-only not full drifting frame; more steps; better/multi reference; flow_shift)
+and the generate→V2V two-pass yields clean + coherent + illusion together. Best current
+deliverable: `outputs/v2v_s0.25.mp4` (clean B/W dog + strong illusion; bg still drifts).

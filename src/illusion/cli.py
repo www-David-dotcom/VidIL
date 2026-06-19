@@ -23,10 +23,11 @@ from .prompt_engineering import enhance_prompt, motion_from_masks
 from .silhouette import SilhouetteParams, propagate_masks, render_control
 from .video_io import read_source, restore_to_source, write_video
 
+# Anti-DRIFT (cuts/identity-flips/flicker), NOT anti-richness — a detailed moving scene is wanted.
 DEFAULT_NEGATIVE = (
     "low quality, worst quality, blurry, deformed, distorted, watermark, text, ugly, "
-    "changing background, inconsistent background, flickering, jitter, morphing, "
-    "scene cut, montage, collage, multiple scenes"
+    "flickering, jitter, morphing, identity change, scene cut, montage, collage, "
+    "multiple scenes, teleporting"
 )
 
 
@@ -73,6 +74,16 @@ def main() -> None:
                     help="use the raw prompt instead of the objective-aligned rewrite")
     ap.add_argument("--no-postprocess", action="store_true",
                     help="skip the luminance-deflicker post-pass")
+    ap.add_argument("--ip-scale", type=float, default=0.0,
+                    help="IP-Adapter identity/scene anchor scale (>0 enables; ~0.5-0.7). Locks "
+                         "the subject + background across the clip to kill identity/bg drift.")
+    ap.add_argument("--global-strength", type=float, default=None,
+                    help="whole-frame illusion control (>0): imprint the source's coarse luminance "
+                         "OUTSIDE the subject too, so the surround collaborates on the from-afar "
+                         "percept (holistic). ~0.4-0.6. Overrides config silhouette.global_strength.")
+    ap.add_argument("--anchor-factor", type=float, default=None,
+                    help="IP-Adapter anchor control multiplier (only with --ip-scale): 1.0 = anchor "
+                         "carries the full illusion (vs 0.5 clean dog). Overrides config.")
     args = ap.parse_args()
 
     cfg = load_config(args.config)
@@ -82,6 +93,8 @@ def main() -> None:
     seed = args.seed if args.seed is not None else cfg.get("seed", 1234)
 
     gen_cfg = GenConfig(**cfg.get("generate", {}))
+    if args.anchor_factor is not None:
+        gen_cfg.anchor_control_factor = args.anchor_factor
     sil_cfg = cfg.get("silhouette", {})
     knobs = tau_to_knobs(args.temperature, gen_cfg)
 
@@ -102,16 +115,21 @@ def main() -> None:
           f"({clip.source.n_frames} frames)")
 
     point = tuple(int(v) for v in args.point.split(",")) if args.point else None
+    global_strength = (args.global_strength if args.global_strength is not None
+                       else sil_cfg.get("global_strength", 0.0))
     sil_params = SilhouetteParams(
         sigma=knobs["sigma"],
         amplitude=sil_cfg.get("amplitude", 64.0),
         value_strength=sil_cfg.get("value_strength", 0.6),
         feather=sil_cfg.get("feather", 6.0),
+        global_strength=global_strength,
+        global_gamma=sil_cfg.get("global_gamma", 1.0),
         seed_point=point,
         box_frac=tuple(sil_cfg.get("box_frac", (0.2, 0.05, 0.8, 0.98))),
     )
     print(f"[2/4] S: SAM 2 soft value field (sigma={knobs['sigma']:.1f}, "
-          f"amp={sil_params.amplitude:.0f}, value={sil_params.value_strength:.2f})")
+          f"amp={sil_params.amplitude:.0f}, value={sil_params.value_strength:.2f}, "
+          f"global={global_strength:.2f})")
     masks = propagate_masks(clip.frames, sil_params, device=device)
     control = [render_control(clip.frames[i], masks[i], sil_params) for i in range(len(clip.frames))]
 
@@ -130,6 +148,23 @@ def main() -> None:
     print(f"[3/4] G: AnimateDiff-ControlNet "
           f"(scale={knobs['controlnet_scale']:.2f}, control_end={knobs['control_end']:.2f})")
     gen = IllusionGenerator(gen_cfg, device=device)
+
+    anchor_img = None
+    if args.ip_scale and args.ip_scale > 0:
+        print(f"      + IP-Adapter anchor (scale={args.ip_scale:.2f}): generating reference scene "
+              f"(control x{gen_cfg.anchor_control_factor:.2f}) ...")
+        anchor_img = gen.make_anchor(
+            control, prompt, negative,
+            controlnet_scale=knobs["controlnet_scale"], control_end=knobs["control_end"],
+            seed=seed, size=(w, h), k=gen_cfg.context_length,
+        )
+        anchor_path = os.path.splitext(args.output)[0] + "_anchor.png"
+        anchor_img.save(anchor_path)
+        gen_cfg.use_ip_adapter = True
+        gen_cfg.ip_adapter_scale = float(args.ip_scale)
+        gen.enable_ip_adapter(args.ip_scale)
+        print(f"      anchor saved -> {anchor_path}; IP-Adapter loaded")
+
     gen_frames = gen.generate(
         control_frames=control,
         prompt=prompt,
@@ -141,6 +176,7 @@ def main() -> None:
         depth_frames=depth,
         depth_scale=knobs["depth_scale"],
         depth_end=knobs["depth_end"],
+        ip_adapter_image=anchor_img,
     )
 
     print(f"[4/4] restore to source meta -> {args.output}")
@@ -161,6 +197,9 @@ def main() -> None:
                 "negative": negative,
                 "temperature": args.temperature,
                 "knobs": knobs,
+                "global_strength": global_strength,
+                "ip_scale": args.ip_scale,
+                "anchor_factor": gen_cfg.anchor_control_factor,
                 "seed": seed,
                 "working_fps": clip.working_fps,
                 "working_size": [w, h],

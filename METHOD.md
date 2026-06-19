@@ -1,154 +1,186 @@
-# METHOD.md — current method (as of iteration 3, `feat/ghost-illusion`)
+# METHOD.md — current method (iteration 5, `feat/ghost-illusion`)
 
-This is a precise description of what the system **currently** does: objective, math,
-model architecture, algorithms, and operating point. The companion `PROBLEM.md` lists
-what is still wrong and the planned changes. Keep both in sync with the code.
+Precise description of what the system does: objective, math, architecture, algorithms,
+operating point. Companion `PROBLEM.md` lists the remaining gaps and the concrete plan to
+close them. Keep both in sync with the code and `WORKLOG.md`.
+
+The guiding principle (user, re-affirmed 2026-06-19): **the illusion is the principal
+focus, generated holistically.** The whole frame's from-afar (low-frequency) appearance must
+reproduce the source's; the subject and background are one collaborating scene, not two
+things composited. See `CLAUDE.md` → "Goal & non-negotiables".
 
 ---
 
 ## 1. Objective
 
-Inputs: a source video `V = {x_1..x_T}` (a salient subject, e.g. cxk playing
-basketball), a text prompt `P`, and an illusion temperature `τ ∈ [0,1]`.
-Output: `V̂ = {ŷ_1..ŷ_T}` with the **same length/fps/resolution** as `V`, such that
+Inputs: source video `V = {x_1..x_T}` (one salient subject, e.g. cxk playing basketball),
+text prompt `P` (the up-close content, e.g. "a dog"), illusion temperature `τ ∈ [0,1]`.
+Output `V̂ = {ŷ_1..ŷ_T}` with the **same length/fps/resolution** as `V`, such that
 
-- **near** (full resolution): each `ŷ_t` reads as `P` (a natural dog);
-- **far** (low-pass / downsampled): the coarse luminance of `ŷ_t` reproduces that of
-  the source subject in `x_t` — so the blurred video traces the source's motion.
+```
+far  (low-pass / downsample):  L_σ(ŷ_t) ≈ L_σ(x_t)     — WHOLE FRAME, not just the subject
+near (full resolution):        ŷ_t ∈ M_θ(P)            — a natural, recognizable scene for P
+time:                          {ŷ_t} coherent          — one identity, one scene, no cuts
+```
 
 This is the video extension of a **hybrid image** (Oliva–Torralba–Schyns 2006):
-`H = G_σ * A + (B − G_σ * B)`, perceived as `A` (low freq) from afar and `B` (high
-freq) up close. Formally we want, per frame,
-
-```
-far:   L_σ(ŷ_t) ≈ L_σ(s_t)              s_t = source subject structure
-near:  ŷ_t ∈ M_θ(P)                     prior manifold for prompt P
-time:  {ŷ_t} temporally coherent
-```
-
-We never optimize this objective explicitly. We steer a pretrained diffusion sampler
-with components whose inductive biases match the `far` term (a ControlNet that imprints
-control luminance) and the `time` term (a motion module). **This temporal term is
-currently the weak point** (see PROBLEM.md).
+`H = L_σ(A) + (B − L_σ(B))`, read as `A` from afar (low-freq) and `B` up close (high-freq).
+Here `A` = the source frame's coarse luminance layout, `B` = the prompt scene. Crucially the
+far term is over the **entire frame** `L_σ(ŷ_t) ≈ L_σ(x_t)` — the dog, the ground, the sky and
+any shadows together reproduce the source's coarse light/dark structure. We never optimize
+this explicitly; we steer a pretrained sampler whose components' inductive biases match each
+term (a learned hiding ControlNet ⇒ far; a motion module + an identity/scene anchor ⇒ time).
 
 ---
 
 ## 2. Pipeline (one diffusion pass)
 
 ```
-source V ─► S: SAM2 masks ─► render soft gray value-field control {c_t}
-                              │
-prompt P ─► prompt_engineering (enhanced P', negative N')
-τ ────────► tau_to_knobs (σ, qrm scale, control_end, [depth scale/end])
+source V ─► S  : SAM2 masks ─► soft mid-gray whole-figure value field {c_t}
+prompt P ─► P': VLM reinforce (Qwen2.5-VL) → scene prompt + matched negative
+           A : one reference SCENE image (SD1.5+QRM on c_0)  ── identity/bg anchor
+τ ───────► tau_to_knobs (σ, qrm scale, control_end)
                               ▼
-        G: AnimateDiff-v3 + QR-Monster v2 ControlNet (SD1.5), single sampling loop
-           FreeInit (Gaussian) + FreeNoise (repeat_context)
+        G : AnimateDiff-v3 + QR-Monster v2 ControlNet (SD1.5) + IP-Adapter(A), one loop
+            FreeInit(Gaussian) + FreeNoise(repeat_context)
                               ▼
-        restore to source fps/length/res ─► luminance deflicker ─► V̂.mp4
+        restore source fps/length/res ─► luminance deflicker ─► V̂.mp4
+                              ▼
+        evaluate.py (every frame): whole-frame + masked NCC, open-VQA realness, drift gate
 ```
 
-Files: `silhouette.py` (S), `depth.py` (optional 2nd control), `generate.py` (G),
-`prompt_engineering.py`, `postprocess.py`, `evaluate.py`, `video_io.py`, `cli.py`.
+Files: `silhouette.py` (S), `prompt_vlm.py`/`prompt_engineering.py` (P'), `generate.py` (G,
+incl. the IP-Adapter anchor), `postprocess.py`, `evaluate.py`, `video_io.py`, `cli.py`.
+`depth.py` is an optional 2nd ControlNet (off). The Wan modules (`generate_wan.py`,
+`generate_wan_v2v.py`, `prep_control.py`) are a **deprecated contrast branch** (§8).
 
 ---
 
-## 3. S — control-signal construction (`silhouette.py`)
+## 3. S — whole-figure control signal (`silhouette.py`)
 
-1. **Mask propagation** (`propagate_masks`): SAM 2 video predictor
-   (`sam2_hiera_base_plus`) is seeded with a central box (or a click) on frame 0 and
-   propagated to a temporally-coherent binary subject mask `m_t` for every frame
-   (memory bank → no per-frame flicker in the mask).
-2. **Soft gray value field** (`render_control`): the control image is NOT a binary
-   silhouette. For frame `t`:
-   - feathered alpha `α_t = blur(m_t, feather=4)` ∈ [0,1] (no hard outline);
-   - signed luminance `v_t`: source luma, **median-centered** over the mask and scaled
-     by the 2–98 percentile spread to ≈[−1,1] (zero-DC → relative dark/light *structure*,
-     not a bright blob);
-   - blend `b_t = (1−value_strength)·(+1) + value_strength·v_t` (a small bright-occupancy
-     floor + real luminance structure), `value_strength≈0.9`;
+1. **Mask propagation** (`propagate_masks`): SAM 2 video predictor (`sam2_hiera_base_plus`),
+   seeded by a central box (or `--point`) on frame 0, propagates a temporally-coherent binary
+   subject mask `m_t` per frame (memory bank → no mask flicker). For cxk the seed box is the
+   central column `(0.2,0.05,0.8,0.98)` so `m_t` covers his **whole vertical figure** — this
+   large footprint is what makes the illusion whole-frame, not a small blob.
+2. **Soft mid-gray value field** (`render_control`), per frame `t`:
+   - feathered alpha `α_t = blur(m_t, feather=4) ∈ [0,1]` (no hard outline);
+   - signed luminance `v_t = clip((gray(x_t) − median)/half_spread, −1, 1)` inside the mask
+     (median-centered ⇒ zero-DC ⇒ relative dark/light *structure*, not a bright blob);
+   - `b_t = (1−value_strength)·(+1) + value_strength·v_t`, `value_strength≈0.9`;
    - `c_t = 128 + amplitude·α_t·b_t`, `amplitude≈105/127`, then Gaussian low-pass `σ`.
 
-   Rationale: QR-Monster reads mid-gray (128) as "unconstrained" and pulls dark/light by
-   distance from gray. A strong, low-blur, real-luminance field makes the source subject
-   legible from afar (the black/white-outfit → black/white-dog "Dalmatian" effect) while
-   gray elsewhere lets the prompt govern the near percept.
+   QR-Monster reads mid-gray(128) as "free / let the prompt decide" and pulls a pixel
+   dark/light by its distance from 128. So a strong, low-blur, median-centered real-luminance
+   field over cxk's whole figure makes his coarse structure legible from afar (the Dalmatian
+   black-top/light-bottom effect) while gray elsewhere lets `P` paint the rest of the scene —
+   which, conditioned by the prompt to be a *complete* scene, also lands in the far band.
 
-**Optional 2nd control** (`depth.py`, off by default): DPT depth of the source subject,
-masked + blurred, fed to a depth ControlNet to push the dog's coarse *shape* toward the
-subject. Summed with QR-Monster inside one loop (`MultiControlNetModel`). Off because it
-darkens the dog.
+**Non-negotiable:** the value field is **not** masked down to the generated subject (that
+regression killed the illusion in the Wan branch — §8). The control covers the source figure
+footprint; the surrounding scene is governed by the prompt + the anchor, not blanked.
 
 ---
 
 ## 4. G — controlled generation (`generate.py`)
 
-One `AnimateDiff(Control|MultiControl)NetPipeline` (diffusers 0.30.3):
+One `AnimateDiffControlNetPipeline` (diffusers 0.30.3), single sampling loop:
 
-- **SD 1.5** latent prior (content from text via cross-attention).
-- **AnimateDiff v3** `MotionAdapter` — temporal self-attention inserted into the UNet;
-  native window 16 frames.
-- **QR-Monster v2** ControlNet — imprints `c_t`'s luminance as ControlNet residuals.
-- **Scheduler**: DDIM (linear beta, `clip_sample=False`, `timestep_spacing=linspace`).
-- **FreeInit** (`method="gaussian"`, 3 iters, D₀=0.25): iteratively reinitialises the
-  low-frequency band of the latent noise across the whole clip → better global coherence
-  / steadier background. ~3× runtime.
+- **SD 1.5** latent prior — scene content from `P` via cross-attention.
+- **AnimateDiff v3** `MotionAdapter` — temporal self-attention in the UNet; native 16-frame
+  window. `_patch_freenoise_for_v3` guards the v3 mid-block (no `motion_modules`).
+- **QR-Monster v2** ControlNet — the *learned hybrid-image factorizer*: imprints `c_t`'s
+  coarse luminance as residuals so the far band matches while the near band stays natural.
+  This learned prior is the one component that reliably hides; no video model has its
+  equivalent (§8). Conditioning scale `s(τ)`, active for the first `e(τ)` of steps.
+- **IP-Adapter (identity/scene anchor, NEW)** — a single fixed reference *scene* image `A`
+  (a dog in a natural scene, generated once with SD1.5+QRM on `c_0`) is injected every frame
+  via `load_ip_adapter`/`set_ip_adapter_scale(λ_ip)`. It biases appearance toward one
+  breed/colour AND one background across all 220 frames → directly attacks identity drift
+  (black→white→yellow) and background drift (grass→sand) **without a second model / pass**.
+  `λ_ip≈0.4–0.7` anchors without overriding the ControlNet structure (tuned by the gate).
+- **Scheduler** DDIM (linear β, `clip_sample=False`, `timestep_spacing=linspace`).
+- **FreeInit** (`method="gaussian"`, 3 iters, D₀=0.25): re-initialises the latent noise's
+  low-freq band across the whole clip each iter → global coherence / steadier scene. ~3×.
 - **FreeNoise** (`context_length=16, context_stride=2, noise_type="repeat_context",
-  weighting_scheme="pyramid"`): overlapping-window denoising with a shared noise block,
-  extends to ~220 frames at ~constant memory.
-- A monkeypatch (`_patch_freenoise_for_v3`) skips the v3 UNet mid-block (no
-  `motion_modules`). CPU generator (FreeNoise requirement).
+  weighting_scheme="pyramid"`): overlapping-window denoising with a shared noise block →
+  ~220 frames at ~constant memory. CPU generator (FreeNoise requirement).
 
-**τ → knobs** (`tau_to_knobs`), linear schedules:
-`σ = 8→3`, `qrm_scale = 1.0→1.92`, `control_end = 0.55→0.88` (control_start 0),
-`depth_scale = 0.25→0.6`, `depth_end = 0.30→0.60`. Operating point τ=0.6 →
-σ=5, scale=1.55, control_end=0.75, depth off; steps=28, CFG=7.5.
+**τ → knobs** (`tau_to_knobs`, linear): `σ = 8→3`, `qrm_scale = 1.0→1.92`,
+`control_end = 0.55→0.88`. Operating point τ=0.6 → σ=5, scale≈1.55, control_end≈0.75;
+steps=28, CFG=7.5, ≥512 px. Memory: VAE slice+tile + `expandable_segments:True` ⇒ ~20 GB
+for 221 frames on a 40 GB A100.
 
-**Memory**: VAE slicing+tiling + `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True`
-keep a 221-frame/512px clip at ~20 GB on the 40 GB A100.
+**Why this satisfies the objective.** Far term: QR-Monster on the whole-figure field. Near
+term: SD1.5 + the scene prompt. Time term: AnimateDiff + FreeNoise (smoothness) **and** the
+IP-Adapter anchor (a fixed identity + scene the windows cannot re-improvise).
 
 ---
 
-## 5. Prompt engineering (`prompt_engineering.py`)
+## 5. P' — prompt reinforcement (`prompt_vlm.py`, `prompt_engineering.py`)
 
-Deterministic, rule-based rewrite: keeps the user subject, adds (only if missing)
-full-body + motion verbs (from `motion_from_masks`, which reads the source mask
-aspect/centroid travel) + a scene-complete background + photoreal/quality tags, and a
-matched negative. **Demo-specific weakness:** the default background ("grassy lawn, blue
-sky, trees") and motion verbs are generic-but-baked-in heuristics, not derived from a
-real understanding of the source — and the operating defaults were tuned on "a dog".
+The prompt must request a **complete natural scene whose coarse luminance can match the
+source**: a full-body subject filling the source-figure footprint, source-matched motion (so
+the natural pose aligns with the figure), and a **rich, coherent natural background** (NOT a
+"still"/"simple/uncluttered" one — that misread caused the flat-vector look). Matched negative
+forbids drift (scene cut, montage, identity flip, flicker) but **not** background richness.
+
+- `prompt_vlm.py` (Qwen2.5-VL-7B, `.venv-vlm` subprocess): a general source→scene
+  *reinforcer* — keeps the user's subject, reads the source keyframes for motion + coarse
+  light/dark layout, emits a refined prompt + negative as JSON. **No demo-specific tokens.**
+- `prompt_engineering.py`: dependency-free fallback (same objective, deterministic rewrite).
+  Its `motion_from_masks` aligns motion verbs to the source silhouette.
 
 ---
 
 ## 6. Post-processing (`postprocess.py`)
 
-Luminance deflicker (gentle per-frame gain toward a rolling-mean brightness, clamp
-[0.85,1.15]) — on by default in the CLI; halves flicker MAE at ~no CLIP cost. Optional
-MKL temporal color consistency (opt-in; washes the subject when matched to the temporal
-mean, so off).
+Luminance deflicker (per-frame gain toward a rolling-mean brightness, clamp [0.85,1.15]) — on
+by default; halves flicker MAE at ~no realness cost. Optional MKL temporal colour (opt-in;
+washes the subject when matched to the temporal mean, so off). Classical CV, not a model pass.
 
 ---
 
 ## 7. Evaluation (`evaluate.py`) — every frame
 
-- **illusion NCC** (primary, keep): subject-masked, figure-focused NCC between the
-  low-pass (afar) bands of generated vs source. NCC because CLIP/LPIPS collapse on blur.
-  `≥0.5` ⇒ hidden figure present.
-- **CLIP P(subject)** + P(crayon) (`weights/clip-vit-l`): near recognizability / style drift.
-- **RAFT warp-error** + **flicker MAE**: temporal stability.
-- **X-CLIP** zero-shot: action coherence.
-- Outputs a `[source | afar | generated | afar]` montage mp4 + per-frame CSV + plots + summary.
+- **illusion NCC** — low-pass+downsample both frames (the from-afar percept), zero-mean NCC.
+  Two variants: **figure-masked** (primary; validated to match perception — final 0.81 >
+  illusion-losing UNIFIED 0.59) and **band-pass whole-frame** (holistic "does the *entire*
+  blurred frame trace the source", gradient-removed — final +0.30/52% > fractured UNIFIED
+  +0.06/0%). NB: *raw* whole-frame NCC is gradient-dominated and misranks (UNIFIED 0.38 >
+  final 0.17), so the whole-frame metric subtracts the global gradient. NCC, not CLIP/LPIPS
+  (deep features collapse on blur). `masked ≥0.5`, `whole ≥0.2` ⇒ present.
+- **Open-VQA realness (NEW)** — Qwen2.5-VL asked open-endedly "what is the main subject?" on
+  keyframes; a frame passes only if the free-form answer names the subject. Replaces the
+  binary CLIP P(subject) (which rated UNIFIED's fluffy blobs 0.97). CLIP P(subject)/P(crayon)
+  kept as a cheap secondary signal.
+- **Temporal/semantic gate** — RAFT warp-err + flicker MAE; DINOv2 subject-identity
+  persistence; HSV background consistency; VideoMAE/X-CLIP + flow-direction action coherence.
+- Writes `[source | afar | generated | afar]` montage mp4 (NCC burned in) + per-frame CSV +
+  plots + summary. Tuning objective: **whole-frame NCC × open-VQA realness**, on a short
+  sub-clip with FreeInit ON, confirmed on the full clip.
 
-Current best (τ=0.6, enhanced prompt + deflicker): illusion NCC **+0.81 / 100% present**,
-CLIP P(dog) **0.93**, crayon **0.03**, flicker **0.077**, warp-err **0.18**, X-CLIP **0.996**.
+Reference points (subject-masked NCC): `final_tau0.6` +0.81 / 100% present, CLIP-dog 0.93
+(whole-frame NCC + VQA realness to be measured as the new baseline); `UNIFIED_18s` +0.59 /
+80%, min −0.39 (illusion lost — see §8).
 
 ---
 
-## 8. What the method does NOT yet do (pointer to PROBLEM.md)
+## 8. Deprecated contrast branch — Wan-VACE multi-pass (kept only as a lesson)
 
-- No mechanism enforces **subject-identity persistence** or **background persistence**
-  across the clip — AnimateDiff-v3 is an image model + motion glue, so over 18 s the
-  identity and background drift (the metrics above don't yet penalise this).
-- The illusion is imprinted on a **single object**; there is no decomposition of the
-  source into parts mapped to **multiple scene elements**.
-- Prompt engineering is heuristic and was tuned around the demo subject.
-- Evaluation has no **semantic gate** (identity/background/coherent-action).
+`generate_wan.py` / `generate_wan_v2v.py` / `prep_control.py` and `scripts/run_unified_18s.sh`
+implement a 5-pass recipe (QRM illusion → V2V clean → SAM **dog-mask** → Wan-VACE generate →
+V2V polish). It SOLVED temporal coherence (Wan is a video DiT with global 3-D attention) but:
+(a) **lost the illusion** — Wan-VACE grayscale control *recolours* structure, it is not a
+learned hiding prior; latent low-freq injection and two-stream Factorized Diffusion in Wan
+both plateaued (NCC ≈0.5) because the illusion lives in a learned image prior Wan lacks; and
+(b) **fractured subject/bg** — masking the illusion to the dog left the bright background free
+to fight the source's dark-figure layout (whole-frame NCC collapses). Conclusion, now encoded
+in §3–§4: keep the hiding mechanism (QR-Monster, whole-frame) on the SD side; add coherence
+on the same side (IP-Adapter anchor) rather than swapping to a backbone that cannot hide.
+
+Research basis: Factorized Diffusion (Geng/Park/Owens, CVPR'24, 2404.11615) — hybrid images
+by composite noise `ε = L_σ(ε_A) + (ε_B − L_σ(ε_B))`, incl. "inverse hybrids" (fix one
+component from a real image, generate the rest). It works best in **pixel space** with **high
+sample variance**; in a latent video DiT it degrades — consistent with the Wan plateau. It is
+the principled statement of our far term; QR-Monster is its reliable learned realization.

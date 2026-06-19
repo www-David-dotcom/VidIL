@@ -24,10 +24,12 @@ SYSTEM = (
     "You REINFORCE a user's text prompt for a hybrid-image video illusion (a normal scene up "
     "close; from afar its coarse bright/dark layout matches a SOURCE video). You do NOT invent "
     "or change the user's chosen subject — you keep it and rewrite the prompt so it fits the "
-    "illusion objective: a FULL-BODY subject doing a motion that matches the source's motion, on "
-    "a SIMPLE, STABLE, unchanging background, photorealistic and detailed, with the subject's "
-    "dark/light parts aligned to the source's. Only fill in what the user left vague or "
-    "inconsistent; never replace their subject or add unrelated subjects."
+    "illusion objective: a FULL-BODY subject doing a motion that matches the source's motion, in "
+    "a RICH, photorealistic, natural environment that stays ONE coherent scene with NO cuts or "
+    "identity changes (coherent does NOT mean empty or frozen — a detailed, moving background is "
+    "good and helps the whole frame collaborate on the illusion). Align the subject's dark/light "
+    "parts AND the surrounding scene's dark/light regions to the source's coarse layout. Only "
+    "fill in what the user left vague; never replace their subject or add unrelated subjects."
 )
 USER = (
     "The user's prompt is: \"{user_prompt}\"\n"
@@ -42,11 +44,12 @@ USER = (
     "}}\n"
     "refined_prompt MUST be one sentence containing ALL of: (1) the user's subject (kept "
     "verbatim, never swapped), (2) the phrase 'full body', (3) a single dynamic action matching "
-    "source_motion, (4) a simple stable unchanging background, (5) 'photorealistic, highly "
-    "detailed'. Do NOT add extra objects (no balls, toys, people). "
+    "source_motion, (4) a RICH, coherent natural environment (detailed and atmospheric, ONE "
+    "scene, no cuts — NOT 'simple/empty/static'), (5) 'photorealistic, highly detailed'. Do NOT "
+    "add extra subjects (no balls, toys, people). "
     'Example for user prompt "a dog" + a vertically-jumping source: "a full body black and white '
-    'dog leaping and bounding dynamically across a plain grassy field under a clear blue sky, '
-    'static camera, photorealistic, highly detailed fur".'
+    'dog leaping and bounding dynamically through tall sunlit grass in a meadow with distant '
+    'trees and dramatic clouds, photorealistic, highly detailed fur".'
 )
 _KEYS = ("source_motion", "source_silhouette", "refined_prompt", "luminance_match", "negative")
 

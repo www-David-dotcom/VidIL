@@ -3,10 +3,10 @@
 A bare prompt like "a dog playing" under-specifies what the illusion needs. For the
 hidden figure to read from afar while the near percept stays natural, the prompt should
 ask for: a **full-body, centered subject**, **motion that matches the source** (so the
-dog's natural pose fills the source figure's pose), a **simple, stable, scene-complete
-background** (so the video reads as one coherent scene, not churn), and **photoreal,
-high-quality** rendering (so it doesn't drift "crayon"). We also derive a matched
-negative prompt.
+dog's natural pose fills the source figure's pose), a **rich, coherent natural background**
+(detailed and atmospheric, NOT "simple/empty/static" — "no drift" means no cuts/flips, not a
+frozen scene), and **photoreal, high-quality** rendering (so it doesn't drift "crayon"). We
+also derive a matched negative prompt that forbids cuts/flips but not background richness.
 
 This is a deterministic, dependency-free rewrite (no LLM call): it parses the raw prompt,
 keeps the user's subject, and adds only the missing pieces, so it never fights an explicit
@@ -23,7 +23,10 @@ import numpy as np
 QUALITY = "highly detailed, sharp focus, high quality, 8k"
 PHOTOREAL = "photorealistic, natural lighting, realistic"
 FULLBODY = "full body, entire body visible, centered composition"
-DEFAULT_BACKGROUND = "on a grassy lawn, blue sky, a few trees in the background, simple uncluttered background"
+# A RICH, coherent natural environment — NOT a "simple/empty/static" backdrop. "No drift"
+# means no cuts/identity-flips, not a frozen scene; a detailed background helps the whole
+# frame collaborate on the from-afar illusion (user feedback 2026-06-19).
+DEFAULT_BACKGROUND = "in a richly detailed natural environment with depth and atmosphere, consistent coherent scene"
 DEFAULT_MOTION = "in dynamic full-body motion, mid-action"
 
 # Words that indicate the user already specified a background / scene.
@@ -33,12 +36,12 @@ _BG_HINTS = ("background", "scene", "park", "field", "lawn", "forest", "street",
 _MOTION_HINTS = ("jump", "leap", "run", "walk", "play", "danc", "motion", "action",
                  "mid-air", "flying", "moving", "spin", "pose")
 
+# Anti-DRIFT (cuts/identity-flips/flicker), NOT anti-richness — a detailed moving scene is fine.
 NEGATIVE = (
     "low quality, worst quality, blurry, deformed, distorted, disfigured, mutated, "
     "extra limbs, bad anatomy, watermark, text, signature, crayon drawing, sketch, "
-    "cartoon, painting, changing background, inconsistent background, flickering, "
-    "jitter, morphing, scene cut, montage, collage, multiple scenes, cropped, "
-    "out of frame, duplicate"
+    "cartoon, painting, flickering, jitter, morphing, identity change, scene cut, "
+    "montage, collage, multiple scenes, teleporting, cropped, out of frame, duplicate"
 )
 
 

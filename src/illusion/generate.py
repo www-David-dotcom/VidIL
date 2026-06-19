@@ -79,6 +79,17 @@ class GenConfig:
     control_start: float = 0.0
     control_end_lo: float = 0.55
     control_end_span: float = 0.33   # 0.55..0.88
+    # IP-Adapter identity/scene anchor (coherence fix): a single fixed reference SCENE image
+    # injected every frame locks the dog's breed/colour AND the background across the whole clip
+    # -> kills black->white->yellow + grass->sand drift, still ONE sampling loop. The reference is
+    # generated once (a short, lower-control pass = a clean recognizable dog-in-scene), so it also
+    # counteracts the blob tendency of strong control. Off unless --ip-scale > 0.
+    use_ip_adapter: bool = False
+    ip_adapter_dir: str = "weights/ip-adapter"
+    ip_adapter_subfolder: str = "models"
+    ip_adapter_weight: str = "ip-adapter_sd15.safetensors"
+    ip_adapter_scale: float = 0.6
+    anchor_control_factor: float = 0.5   # anchor uses this * controlnet_scale -> cleaner reference
     dtype: str = "float16"
 
 
@@ -137,6 +148,19 @@ class IllusionGenerator:
                 temporal_stop_frequency=cfg.free_init_temporal,
             )
         self.pipe = pipe
+        self.ip_loaded = False
+
+    def enable_ip_adapter(self, scale: float | None = None) -> None:
+        """Load the IP-Adapter (idempotent) and set its scale. Call AFTER make_anchor so the
+        anchor pass itself is un-anchored. The image encoder loads from <dir>/<subfolder>/image_encoder."""
+        if not self.ip_loaded:
+            self.pipe.load_ip_adapter(
+                self.cfg.ip_adapter_dir,
+                subfolder=self.cfg.ip_adapter_subfolder,
+                weight_name=self.cfg.ip_adapter_weight,
+            )
+            self.ip_loaded = True
+        self.pipe.set_ip_adapter_scale(self.cfg.ip_adapter_scale if scale is None else float(scale))
 
     def generate(
         self,
@@ -150,16 +174,21 @@ class IllusionGenerator:
         depth_frames: list[np.ndarray] | None = None,
         depth_scale: float = 0.0,
         depth_end: float = 0.5,
+        ip_adapter_image: Image.Image | None = None,
     ) -> list[np.ndarray]:
         """Run one AnimateDiff-(Multi)ControlNet pass; return RGB uint8 frames.
 
         control_frames = QR-Monster luminance control; depth_frames = optional second
-        control imposing the subject's coarse shape. Both are summed inside one sampling
-        loop (MultiControlNet) — a single diffusion pass, no model stacking.
+        control imposing the subject's coarse shape; ip_adapter_image = optional fixed
+        reference scene that anchors identity+background across all frames. All summed inside
+        one sampling loop — a single diffusion pass, no model stacking.
         """
         w, h = size
         n = len(control_frames)
         qrm_cond = [Image.fromarray(f) for f in control_frames]
+        ip_kw = {}
+        if ip_adapter_image is not None and self.ip_loaded:
+            ip_kw["ip_adapter_image"] = ip_adapter_image
 
         self.pipe.enable_free_noise(
             context_length=min(self.cfg.context_length, n),
@@ -193,5 +222,36 @@ class IllusionGenerator:
             height=h,
             width=w,
             generator=generator,
+            **ip_kw,
         )
         return [np.asarray(im) for im in result.frames[0]]
+
+    def make_anchor(
+        self,
+        control_frames: list[np.ndarray],
+        prompt: str,
+        negative_prompt: str,
+        controlnet_scale: float,
+        control_end: float,
+        seed: int,
+        size: tuple[int, int],
+        k: int = 16,
+    ) -> Image.Image:
+        """Generate a short, lower-control pass and return its medoid frame as the identity/scene
+        anchor (a clean, recognizable dog-in-scene). Run BEFORE enable_ip_adapter so this pass is
+        itself un-anchored. Lower control (anchor_control_factor) keeps the anchor a natural dog
+        rather than a strong-illusion blob, so IP-Adapter then pulls the full clip toward clean."""
+        k = min(k, len(control_frames))
+        frames = self.generate(
+            control_frames[:k], prompt, negative_prompt,
+            controlnet_scale=controlnet_scale * self.cfg.anchor_control_factor,
+            control_end=control_end, seed=seed, size=size,
+        )
+        # medoid: the frame minimal in mean abs-diff to all others (most representative)
+        arrs = [f.astype(np.float32) for f in frames]
+        best, best_cost = 0, float("inf")
+        for i, a in enumerate(arrs):
+            cost = sum(float(np.abs(a - b).mean()) for b in arrs)
+            if cost < best_cost:
+                best, best_cost = i, cost
+        return Image.fromarray(frames[best])

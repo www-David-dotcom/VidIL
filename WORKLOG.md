@@ -309,3 +309,77 @@ failure:** the result is ONE coherent green-field/blue-sky scene with **no cuts*
 complaint asked for. Identity 67% is near the ceiling for a *moving* dog (DINOv2 penalizes pose
 changes). **Decision:** keep `cxk_dog_UNIFIED_18s.mp4` (single-chunk, cond 0.7) as the deliverable;
 do not game the threshold. Next: compositional multi-object illusion (the open creative direction).
+
+---
+
+## 2026-06-19 — Entry 11: iteration 5 — REFOCUS on illusion-first holistic (user reset)
+
+**User reset (proven by frame inspection).** Squint-tested both deliverables vs source:
+`final_tau0.6` afar **clearly traces cxk** (figure-NCC 0.81); `UNIFIED_18s` afar is a small dark
+dog in a bright field — **cxk illegible** (figure-NCC 0.59, min −0.39) and fractured real-dog-on-
+flat-lawn. So the Wan pivot won coherence but **lost the illusion + holistic scene**, which are the
+user's top priorities. Decision: drop the Wan multi-pass; build on the **whole-frame QR-Monster**
+illusion and fix its two real gaps (realness, coherence) on the SD side. Rewrote METHOD/PROBLEM/
+CLAUDE + memory around illusion-first holistic generation.
+
+**Eval upgrades (measured, committed).**
+- **Band-pass whole-frame NCC** added. Finding: *raw* whole-frame NCC is gradient-dominated and
+  MISRANKS (UNIFIED 0.38 > final 0.17, because UNIFIED's bright-sky/dark-ground matches the source's
+  gross gradient, not cxk). Removing the global gradient ranks correctly: final **+0.30/52%** vs
+  fractured UNIFIED **+0.06/0%**. Figure-masked NCC stays the primary "cxk legible" gate.
+- **Open-VQA realness gate** (`vqa_realness.py`, Qwen2.5-VL, `.venv-vlm`): asks "what is this?"
+  open-endedly, THEN checks the answer names the subject — replaces the binary CLIP classifier the
+  user rejected (it rated UNIFIED's blobs P(dog)=0.97).
+
+**New levers implemented (single sampling loop, training-free).**
+- **IP-Adapter identity/scene anchor** (`generate.py`): a clean reference scene (short lower-control
+  pass → medoid) injected every frame to lock subject+background. Native in pinned diffusers 0.30.3.
+- **Whole-frame illusion control** (`silhouette.py` `global_strength`): imprints the source's coarse
+  luminance OUTSIDE the subject too, so the surround collaborates on the from-afar percept (the
+  holistic requirement). Control-vs-source whole band NCC rises 0.82→0.92→0.94 as g 0→0.4→0.6.
+- Prompt wording fixed: "rich coherent natural background", NOT "simple/stable/still" (user caveat).
+
+**Results (4 s sub-clip, controlled).**
+| recipe | masked NCC | whole NCC | VQA realness | identity ok | background ok |
+|---|---|---|---|---|---|
+| IP0.6, clean anchor, g0 | 0.737/100% | **0.10/12%** | 100% | 75% | 54% |
+| g0 (no-IP) | 0.757/100% | 0.326/79% | 92% | 27%* | 6%* |
+| **g0.5 (whole-ctrl)** | 0.770/100% | **0.384/98%** | 92% | 27%* | 6%* |
+| **g0.5 + IP0.4 illus-anchor** | 0.734/100% | **0.395/100%** | **100%** | **46%*** | **17%*** |
+(*identity/bg at 4 s are depressed by a leaping dog's pose changes + short ref window; the relative
+ordering is the signal.)
+
+**Findings.**
+1. **Whole-frame control (`global_strength`) is the holistic-illusion lever:** g0→g0.5 lifts whole-
+   frame NCC 0.326→0.384 (79%→98% present) with masked NCC + realness held. This is the user's #1.
+2. **IP-Adapter is NOT inherently anti-illusion — the ANCHOR matters.** A *clean bright-field* anchor
+   (anchor_factor 0.5) crushes the illusion (whole 0.10) because IP transfers its empty bright
+   surround. An **illusion-bearing anchor** (anchor_factor 1.0 = anchor itself hides cxk) at IP0.4
+   PRESERVES the illusion (whole 0.395) AND lifts coherence (identity 27→46%, bg 6→17%) AND realness
+   (92→100%). So IP at moderate scale with an illusion-anchor is a genuine coherence win.
+3. **Open-VQA realness gate works** (Qwen2.5-VL "what is this?" → check): catches the blob/"cow"
+   frames the binary CLIP rated 0.99; the IP-illus-anchor recipe scores 100% (no blobs).
+
+**Chosen recipe:** `global_strength=0.5` + `--ip-scale 0.4 --anchor-factor 1.0`. Running BOTH 18 s
+(no-IP headline + IP-illus-anchor) in parallel to compare at scale; deliver the better.
+
+**18 s results (full clip, full eval).**
+| 18 s deliverable | masked NCC | whole NCC | realness | warp_err | flicker | identity | bg |
+|---|---|---|---|---|---|---|---|
+| **`cxk_dog_holistic_18s` (no-IP) ★** | **0.801/100%** | **0.439/94%** | 83% | 0.140 | 0.073 | 27% | 3% |
+| `cxk_dog_holistic_ip_18s` (IP0.4) | 0.789/100% | 0.425/93% | 83% | **0.081** | **0.044** | 5% | 6% |
+| (old) final_tau0.6 | 0.81/100% | 0.30/52% | — | 0.18 | 0.077 | 6% | 2% |
+| (old) UNIFIED_18s | 0.59/80% | 0.06/0% | — | 0.08 | 0.046 | 67%† | — |
+
+**Verdict.** The whole-frame control is a decisive win on the user's #1: **whole-frame holistic NCC
+0.439/94%** (final 0.30/52%, UNIFIED 0.06/0%) with masked NCC matching final (0.80) and a clean
+recognizable collie in a rich meadow/sky (no fracture). **Primary deliverable = `cxk_dog_holistic_18s`
+(no-IP)** — best illusion, simplest single pass. IP@0.4-illus-anchor is smoother (flicker −40%,
+warp −42%) but slightly lower illusion and lower DINOv2/action — kept as a documented alternative.
+
+**Honest residual gap: temporal IDENTITY coherence** (DINOv2 27%, bg 3%). This is the SD1.5+
+AnimateDiff backbone limit — the one thing the Wan backbone did better (†UNIFIED's 67% identity came
+at the cost of the illusion). The conflicting smoothness-vs-DINOv2 metrics (IP cut flicker but
+lowered DINOv2) show the gate is partly penalizing a *moving* dog's pose changes. Next options for
+coherence WITHOUT losing the illusion: a stronger seed/first-frame latent anchor; a low-freq temporal
+fusion (FreeLong) over the global-controlled latents; or accept (illusion is the priority and is met).

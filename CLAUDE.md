@@ -12,6 +12,28 @@ The core deliverable is **fully training-free**: there is no training loop, no
 teacher/student, no data factory. An older knowledge-distillation design (6-day
 training + 671-h shard generation) was deleted; do not reintroduce it.
 
+## Goal & non-negotiables (the user's STABLE bar — read this first)
+
+Priority order, re-affirmed 2026-06-19 (see memory `illusion-first-holistic-expectations`):
+
+1. **Illusion is THE principal focus.** The output's from-afar (blurred/downsampled)
+   appearance must clearly reproduce the *source's* low-res features, legible to the
+   naked eye. Bar is HIGH: illusion NCC both subject-masked **and whole-frame**.
+2. **Holistic / whole-frame.** Subject + background are ONE scene that *collaborates* to
+   form the low-res structure. **Never mask the illusion control to the subject only**, and
+   never generate a subject and a background as two separate things (the fractured "real
+   dog on a flat vector lawn" is the failure). The whole frame's low-freq → the source.
+3. **"No drift" ≠ "still background."** Forbid identity flips / scene cuts, but *allow* a
+   rich, photoreal, non-trivial natural background. Don't prompt for a "simple/static" bg.
+4. **Realness via open-ended VQA, not a classifier.** Don't gate "is this a dog?" (CLIP
+   rates fluffy blobs 0.97). Ask a VLM "what is this?" then check it names the subject.
+
+**Hard lesson (do not repeat).** A Wan-VACE multi-pass detour (QRM→V2V→dog-mask→VACE→V2V)
+got temporal coherence but **lost the illusion** (NCC 0.81→0.59, cxk no longer legible) and
+fractured subject/bg — because it masked the illusion to the dog and let the bright bg fight
+it. The proven illusion engine is the **whole-frame QR-Monster value field** below; build the
+next iteration on it, not on a Wan backbone that cannot hide. Don't re-litigate Wan-vs-QRM.
+
 ## Architecture (pretrained functions, one diffusion pass)
 
 - `src/illusion/silhouette.py` — **S**: SAM 2 video predictor propagates one seed on
@@ -27,14 +49,20 @@ training + 671-h shard generation) was deleted; do not reintroduce it.
   coarse shape) for a `MultiControlNetModel` ([QR-Monster, depth]). Off by default
   (it darkens the dog); summed inside one sampling loop, so still a single pass.
 - `src/illusion/generate.py` — **G**: one `AnimateDiff(Control|MultiControl)NetPipeline`
-  (SD 1.5 + AnimateDiff v3 + QR-Monster v2 [+ optional depth]). `tau_to_knobs` maps
-  τ→(σ, QR-Monster scale, control-end, depth scale/end). **FreeInit (Gaussian)** +
-  **FreeNoise** (`repeat_context`) give coherence + a steady background; the
+  (SD 1.5 + AnimateDiff v3 + QR-Monster v2 [+ optional depth] [+ optional IP-Adapter]).
+  `tau_to_knobs` maps τ→(σ, QR-Monster scale, control-end, depth scale/end). **FreeInit
+  (Gaussian)** + **FreeNoise** (`repeat_context`) give coherence + a steady background; the
   `_patch_freenoise_for_v3` monkeypatch skips the v3 mid-block lacking `motion_modules`.
-  CPU generator (FreeNoise requirement).
-- `src/illusion/prompt_engineering.py` — rewrites the raw prompt for the objective
-  (full-body subject, motion verbs from `motion_from_masks`, stable scene-complete
-  background, photoreal tags, matched negative). On by default in the CLI.
+  CPU generator (FreeNoise requirement). **Identity/scene anchor (coherence fix):** a single
+  fixed reference *scene* image fed via IP-Adapter (`load_ip_adapter`/`set_ip_adapter_scale`,
+  supported in 0.30.3; weights in `weights/ip-adapter`) locks the dog's breed/colour AND the
+  background across all frames — kills the black→white→yellow + grass→sand drift, still ONE
+  sampling loop.
+- `src/illusion/prompt_engineering.py` / `prompt_vlm.py` — rewrite the raw prompt for the
+  objective (full-body subject, source-matched motion, **a coherent rich natural background —
+  NOT a "still"/"simple" one**, photoreal tags, matched negative that forbids cuts/flips but
+  not background richness). `prompt_vlm.py` (Qwen2.5-VL, `.venv-vlm` subprocess) is the
+  general source→scene *reinforcer* (keeps the user's subject); no demo-specific defaults.
 - `src/illusion/postprocess.py` — classical-CV consistency: luminance deflicker
   (on by default in the CLI) + optional MKL color consistency (`--color`).
 - `src/illusion/evaluate.py` — **every-frame** metrics (see below).
@@ -50,8 +78,10 @@ are **not** stacking; never run one diffusion model on another's output.
 gpustat                              # ALWAYS first — shared node (see below)
 bash scripts/verify_weights.sh       # sd15, animatediff-v3, controlnet-qrm-sd15, sam2
 bash scripts/run_demo.sh 0.6         # canonical cxk → dog (exports expandable_segments)
-# Direct: name a scene-complete prompt (subject + stable background) and match the
-# source motion (cxk is dynamic/vertical → a *leaping* dog fills his pose region).
+# Direct: name a scene-complete prompt (subject + a rich, coherent natural background —
+# whose coarse luminance can match the source: a dark subject mass where cxk is dark, a
+# lighter surround where he is light) and match the source motion (cxk is dynamic/vertical
+# → a *leaping* dog fills his pose region). "Coherent" = no cuts/flips, NOT "static".
 PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True \
 .venv/bin/python -m src.illusion.cli --source demo/cxk_basketball.mp4 \
     --prompt "a golden brown dog leaping in mid-air on a grassy lawn, blue sky, trees" \
@@ -76,17 +106,22 @@ does **not** check utilization, so pass `--gpu N` after eyeballing `gpustat`.
 `python -m src.illusion.evaluate --generated out.mp4 --source demo/cxk_basketball.mp4
 --subject "a dog" --out-dir outputs/eval/X --gpu N` scores **every frame** and writes a
 `[source | afar | generated | afar]` montage mp4 + plots + CSV. Metrics:
-- **illusion NCC** (primary): figure-focused, subject-masked NCC of the from-afar bands
-  of generated vs source. Use **NCC, not CLIP/LPIPS** — deep features collapse on
-  blurred images. `≥0.5` per frame = hidden figure present. (Baseline of the failed
-  "too vague" demo: −0.45 / 0% present. Fixed recipe: +0.8 / 100%.)
-- **CLIP P(subject)** + P(crayon): is it a natural, recognizable subject up close.
+- **illusion NCC** (primary): NCC of the from-afar bands of generated vs source. Report
+  BOTH the subject-masked (figure-focused) value AND a **whole-frame** value — the user's
+  bar is whole-frame legibility, so a high masked NCC with a bright bg fighting the layout
+  (low whole-frame NCC) is a FAIL. Use **NCC, not CLIP/LPIPS** — deep features collapse on
+  blurred images. `≥0.5` per frame = hidden figure present.
+- **Open-VQA realness** (replaces the binary classifier): a VLM (Qwen2.5-VL, `.venv-vlm`)
+  is asked open-endedly "what is the main subject?" per keyframe; a frame passes only if the
+  free-form answer names the intended subject. Catches fluffy unidentifiable blobs that CLIP
+  P(subject) rates 0.97. CLIP P(subject)/P(crayon) kept as a cheap secondary signal.
 - **RAFT warp-err + flicker MAE**: temporal coherence. **X-CLIP**: action coherence.
+- **Semantic gate** (DINOv2 identity / HSV background / VideoMAE+flow action) for drift.
 
-Tune with the metrics: maximize illusion NCC **and** CLIP-P(subject) together (a useful
-scalar is `NCC × P(subject)`). Counterintuitively, *too weak* control gives **low** NCC
-**and** crayon-like mush — there's a regime where stronger structure yields a *more*
-coherent subject. Iterate strength on a short sub-clip; FreeInit must be ON (off → misleads).
+Tune with the metrics: maximize **whole-frame illusion NCC × open-VQA realness** together.
+Counterintuitively, *too weak* control gives **low** NCC **and** crayon-like mush — there's a
+regime where stronger structure yields a *more* coherent subject. Iterate on a short sub-clip;
+FreeInit must be ON (off → misleads).
 
 ## Quality notes (learned the hard way)
 
@@ -102,8 +137,17 @@ coherent subject. Iterate strength on a short sub-clip; FreeInit must be ON (off
 - **Deflicker** (post) cuts flicker ~½ with negligible CLIP cost; MKL color-to-mean
   washes the subject → keep color opt-in.
 - Operating point (τ=0.6, metric-validated): amp 105, value 0.9, σ 5, scale 1.55,
-  control_end 0.75, depth off. Full 221-frame clip needs `expandable_segments:True`
-  + VAE tiling to stay ~20 GB.
+  control_end 0.75, depth off, **`global_strength` 0.5** (whole-frame holistic control — the
+  iteration-5 win: 18 s whole-frame NCC 0.30→**0.44/94%**, masked held 0.80, vs UNIFIED's 0.06/0%).
+  Full 221-frame clip needs `expandable_segments:True` + VAE tiling to stay ~20 GB.
+- **Whole-frame control (`silhouette.global_strength`, `--global-strength`)** imprints the source's
+  coarse luminance OUTSIDE the subject too → the surround collaborates on the from-afar illusion
+  (the user's holistic requirement). Deliverable: `outputs/cxk_dog_holistic_18s.mp4`.
+- **IP-Adapter** (`--ip-scale`): only helps with an **illusion-bearing anchor** (`--anchor-factor 1.0`);
+  a clean-dog anchor washes the surround and *kills* the illusion (whole NCC 0.39→0.10). Even with the
+  illusion-anchor it trades flicker (−40%) for slightly lower illusion + DINOv2 identity → off by default.
+- **Residual gap = temporal identity coherence** (DINOv2 ~27%): the SD1.5+AnimateDiff backbone limit.
+  The Wan backbone fixes coherence but cannot hide the figure (illusion is the priority — see Goal §).
 
 ## Conventions
 

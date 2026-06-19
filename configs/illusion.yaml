@@ -17,6 +17,11 @@ silhouette:
   amplitude: 105.0        # peak deviation from mid-gray (0..127); imprint contrast
   value_strength: 0.9     # ~1 = carry real source luminance structure (Dalmatian effect)
   feather: 4.0            # mask-edge feather sigma (px) -> soft alpha, no hard outline
+  # Whole-frame (holistic) illusion: also imprint the source's coarse luminance OUTSIDE the
+  # subject so the surround collaborates on the from-afar percept. Iteration-5 win: 18s whole-
+  # frame NCC 0.30->0.44/94% (vs the fractured Wan UNIFIED 0.06/0%), masked NCC held at 0.80.
+  global_strength: 0.5    # 0 = legacy subject-only; ~0.5 = surround carries the source structure
+  global_gamma: 1.0       # >1 softens the global term's mid-tones
 
 # G: AnimateDiff-ControlNet + the temperature->knob schedules.
 generate:

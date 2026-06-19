@@ -28,6 +28,11 @@ class SilhouetteParams:
     amplitude: float = 105.0  # peak deviation from mid-gray (0..127); controls imprint contrast
     value_strength: float = 0.9  # 0 = soft bright blob; 1 = carry source luminance structure
     feather: float = 4.0  # mask-edge feather sigma (px); soft alpha, not a hard outline
+    global_strength: float = 0.0  # >0: ALSO imprint the whole-frame source luminance OUTSIDE the
+    # subject (the surround), so the WHOLE frame collaborates on the from-afar percept (the user's
+    # holistic requirement). 0 = legacy subject-only field. ~0.4-0.6 makes the background carry the
+    # source's coarse dark/light without overpowering the prompt's scene.
+    global_gamma: float = 1.0  # contrast shaping of the global term (>1 softens mid-tones)
     seed_point: tuple[int, int] | None = None  # (x, y) positive click on frame 0
     box_frac: tuple[float, float, float, float] = field(
         default_factory=lambda: (0.2, 0.05, 0.8, 0.98)
@@ -65,6 +70,19 @@ def _signed_luminance(frame: np.ndarray, mask: np.ndarray) -> np.ndarray:
     return np.clip((gray - med) / half_spread, -1.0, 1.0)
 
 
+def _signed_luminance_global(frame: np.ndarray) -> np.ndarray:
+    """Whole-frame median-centered, contrast-scaled luminance in ~[-1,1].
+
+    Same zero-DC structure idea as :func:`_signed_luminance` but over the ENTIRE source frame,
+    so the generated surround (sky/ground/objects) is nudged dark where the source is dark and
+    light where it is light — i.e. the background *collaborates* on the from-afar illusion
+    rather than fighting it (the holistic requirement; UNIFIED failed exactly here)."""
+    gray = cv2.cvtColor(frame, cv2.COLOR_RGB2GRAY).astype(np.float32)
+    med = float(np.median(gray))
+    half_spread = max((np.percentile(gray, 98) - np.percentile(gray, 2)) / 2.0, 1e-3)
+    return np.clip((gray - med) / half_spread, -1.0, 1.0)
+
+
 def _render_control(
     frame: np.ndarray, mask: np.ndarray, params: SilhouetteParams
 ) -> np.ndarray:
@@ -83,7 +101,16 @@ def _render_control(
     lum = _signed_luminance(frame, mask)
     v = (1.0 - params.value_strength) * blob + params.value_strength * lum
 
-    canvas = BASE_GRAY + params.amplitude * alpha * v
+    # Subject region carries the strong Dalmatian structure; with global_strength>0 the SURROUND
+    # (1-alpha) carries the gentler whole-frame source luminance so the whole frame collaborates.
+    field = alpha * v
+    if params.global_strength > 0:
+        g = _signed_luminance_global(frame)
+        if params.global_gamma != 1.0:
+            g = np.sign(g) * np.abs(g) ** params.global_gamma
+        field = field + (1.0 - alpha) * params.global_strength * g
+
+    canvas = BASE_GRAY + params.amplitude * field
     if params.sigma > 0:
         canvas = cv2.GaussianBlur(canvas, (0, 0), sigmaX=params.sigma, sigmaY=params.sigma)
     rgb = np.repeat(canvas[..., None], 3, axis=2)

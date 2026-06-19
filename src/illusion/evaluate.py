@@ -37,7 +37,8 @@ import numpy as np
 from .video_io import read_source
 
 # Thresholds (see module docstring / research). Tunable — calibrate on a known good/bad pair.
-ILLUSION_PASS = 0.5          # per-frame NCC >= this => hidden structure present
+ILLUSION_PASS = 0.5          # per-frame figure-masked NCC >= this => hidden structure present
+WHOLE_PASS = 0.20            # per-frame whole-frame band-pass NCC >= this => whole frame traces source
 RECOG_PASS = 0.75            # per-frame CLIP P(subject) >= this => subject confidently recognizable
 GATE_PASS = 0.7              # clip-level X-CLIP action mass >= this => coherent action
 EVAL_SIGMA = 6.0             # low-pass sigma on the working grid for the "afar" band
@@ -71,6 +72,18 @@ def ncc(a: np.ndarray, b: np.ndarray) -> float:
     return float((a * b).sum() / (da * db))
 
 
+def band_pass_band(rgb: np.ndarray, sigma: float, down: int = EVAL_DOWN, hp: float = 10.0) -> np.ndarray:
+    """Gradient-removed 'from afar' band: low_pass_band minus its own heavy blur.
+
+    The raw whole-frame low-pass is dominated by the global top/bottom luminance gradient
+    (verified: it ranks a non-illusion clip ABOVE an illusion one). Subtracting a heavy blur
+    removes that gradient and leaves the mid-frequency *figure* structure, so a WHOLE-FRAME NCC
+    on this band measures the holistic 'does the entire blurred frame trace the source figure'
+    the user cares about (final_tau0.6 +0.30/52% vs the fractured UNIFIED +0.06/0%)."""
+    g = low_pass_band(rgb, sigma, down)
+    return g - cv2.GaussianBlur(g, (0, 0), sigmaX=hp, sigmaY=hp)
+
+
 def afar_view(rgb: np.ndarray, sigma: float = EVAL_SIGMA) -> np.ndarray:
     """A display version of the from-afar percept at the input resolution."""
     h, w = rgb.shape[:2]
@@ -85,6 +98,7 @@ def afar_view(rgb: np.ndarray, sigma: float = EVAL_SIGMA) -> np.ndarray:
 class EvalResult:
     n_frames: int
     illusion_ncc: list[float] = field(default_factory=list)
+    illusion_ncc_whole: list[float] = field(default_factory=list)
     flicker_mae: list[float] = field(default_factory=list)
     warp_err: list[float] = field(default_factory=list)
     recog_p: list[float] = field(default_factory=list)
@@ -122,11 +136,14 @@ class EvalResult:
             return float(a.min()) if a.size else None
 
         ill = np.asarray(self.illusion_ncc) if self.illusion_ncc else np.array([])
+        whole = np.asarray(self.illusion_ncc_whole) if self.illusion_ncc_whole else np.array([])
         recog = np.asarray(self.recog_p) if self.recog_p else np.array([])
         out = {
             "n_frames": self.n_frames,
             "illusion_ncc": stats(self.illusion_ncc),
             "illusion_frac_present": float((ill >= ILLUSION_PASS).mean()) if ill.size else None,
+            "illusion_ncc_whole": stats(self.illusion_ncc_whole),
+            "illusion_whole_frac_present": float((whole >= WHOLE_PASS).mean()) if whole.size else None,
             "flicker_mae": stats(self.flicker_mae, lo_is_good=True),
             "warp_err": stats(self.warp_err, lo_is_good=True),
             "recog_p": stats(self.recog_p),
@@ -151,6 +168,7 @@ class EvalResult:
                       and (self.gate_score or 0) >= GATE_PASS)
         out["verdict"] = {
             "illusion_present": bool(out["illusion_frac_present"] and out["illusion_frac_present"] >= 0.8),
+            "illusion_whole_frame": bool(out["illusion_whole_frac_present"] and out["illusion_whole_frac_present"] >= 0.5),
             "subject_recognizable": bool(out["recog_frac_ok"] and out["recog_frac_ok"] >= 0.8),
             "identity_persistent": id_ok,
             "background_stable": bg_ok,
@@ -164,19 +182,22 @@ class EvalResult:
 # metric passes
 # --------------------------------------------------------------------------- #
 def illusion_and_flicker(gen: list[np.ndarray], src: list[np.ndarray], sigma: float,
-                         masks: list[np.ndarray] | None = None) -> tuple[list, list]:
-    """Per-frame illusion NCC + flicker MAE.
+                         masks: list[np.ndarray] | None = None) -> tuple[list, list, list]:
+    """Per-frame illusion NCC (figure-masked AND whole-frame band-pass) + flicker MAE.
 
-    Illusion NCC compares the from-afar bands of generated vs source **within the
-    source subject (cxk) region** when ``masks`` is given, so the legitimately-different
-    backgrounds (park vs studio) don't confound the figure match. Polarity matters: a
-    convincing illusion makes the dog dark where cxk is dark (the Dalmatian effect).
+    - ``ncc_masked``: from-afar NCC **within the source subject (cxk) region** (figure-focused;
+      validated to match perception — final_tau0.6 0.81 > the illusion-losing UNIFIED 0.59).
+    - ``ncc_whole``: from-afar NCC over the **whole frame** on the gradient-removed band-pass
+      (``band_pass_band``) — the holistic 'the entire blurred frame collaborates to trace cxk'
+      the user demands, without the global-gradient bias that misranks raw whole-frame NCC.
+    Polarity matters: a convincing illusion makes the dog dark where cxk is dark (Dalmatian).
     """
-    ncc_series, mae_series = [], []
+    ncc_series, whole_series, mae_series = [], [], []
     gb_prev = None
     for i in range(len(gen)):
         g_band = low_pass_band(gen[i], sigma)
         s_band = low_pass_band(src[i], sigma)
+        whole_series.append(ncc(band_pass_band(gen[i], sigma), band_pass_band(src[i], sigma)))
         if masks is not None:
             m = cv2.resize(masks[i].astype(np.float32), g_band.shape[::-1],
                            interpolation=cv2.INTER_AREA) > 0.3
@@ -190,7 +211,7 @@ def illusion_and_flicker(gen: list[np.ndarray], src: list[np.ndarray], sigma: fl
         if gb_prev is not None:
             mae_series.append(float(np.abs(gb - gb_prev).mean()))
         gb_prev = gb
-    return ncc_series, mae_series
+    return ncc_series, whole_series, mae_series
 
 
 def clip_recognizability(gen: list[np.ndarray], subject: str, device: str) -> tuple[list, list]:
@@ -473,8 +494,9 @@ def evaluate(generated: str, source: str, out_dir: str, subject: str, actions: l
             masks = propagate_masks(src, SilhouetteParams(), device=device)
         except Exception as e:
             print(f"  [mask] failed, falling back to full-frame NCC: {e}")
-    print("[eval] illusion-consistency (NCC) + flicker ...")
-    res.illusion_ncc, res.flicker_mae = illusion_and_flicker(gen, src, EVAL_SIGMA, masks)
+    print("[eval] illusion-consistency (figure-masked + whole-frame NCC) + flicker ...")
+    res.illusion_ncc, res.illusion_ncc_whole, res.flicker_mae = illusion_and_flicker(
+        gen, src, EVAL_SIGMA, masks)
 
     if do_clip:
         print("[eval] CLIP recognizability + crayon drift ...")
@@ -512,10 +534,12 @@ def evaluate(generated: str, source: str, out_dir: str, subject: str, actions: l
 
     with open(os.path.join(out_dir, "per_frame.csv"), "w", newline="") as f:
         wr = csv.writer(f)
-        wr.writerow(["frame", "illusion_ncc", "flicker_mae", "warp_err", "recog_p", "crayon_p",
-                     "id_to_ref", "id_to_prev", "bg_to_ref", "bg_to_prev", "dir_consistency"])
+        wr.writerow(["frame", "illusion_ncc", "illusion_ncc_whole", "flicker_mae", "warp_err",
+                     "recog_p", "crayon_p", "id_to_ref", "id_to_prev", "bg_to_ref", "bg_to_prev",
+                     "dir_consistency"])
         for i in range(n):
-            wr.writerow([i, cell(res.illusion_ncc, i), cell(res.flicker_mae, i),
+            wr.writerow([i, cell(res.illusion_ncc, i), cell(res.illusion_ncc_whole, i),
+                         cell(res.flicker_mae, i),
                          cell(res.warp_err, i), cell(res.recog_p, i), cell(res.crayon_p, i),
                          cell(res.id_to_ref, i), cell(res.id_to_prev, i),
                          cell(res.bg_to_ref, i), cell(res.bg_to_prev, i),
@@ -532,6 +556,9 @@ def _fmt(summary: dict) -> str:
     lines = [
         f"  illusion NCC      mean={il['mean']:+.3f}  p10={il['p10']:+.3f}  present={summary['illusion_frac_present']*100:.0f}%  -> {'OK' if v['illusion_present'] else 'WEAK'}",
     ]
+    if summary.get("illusion_ncc_whole"):
+        iw = summary["illusion_ncc_whole"]
+        lines.append(f"  illusion WHOLE    mean={iw['mean']:+.3f}  p10={iw['p10']:+.3f}  present={(summary['illusion_whole_frac_present'] or 0)*100:.0f}%  -> {'OK' if v.get('illusion_whole_frame') else 'WEAK'}  (holistic, gradient-removed)")
     if summary["warp_err"]:
         lines.append(f"  temporal warp_err mean={summary['warp_err']['mean']:.4f}  worst={summary['warp_err']['worst']:.4f}")
     if summary["flicker_mae"]:

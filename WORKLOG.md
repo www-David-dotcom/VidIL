@@ -286,7 +286,26 @@ cross-chunk drift. (Larger overlap helped only marginally: 6-chunk overlap-40 ga
   because the framing pans as the dog runs — same scene, not cuts; visually verified).
 
 So the unification now holds across the **full 18 s**, not just 5 s. Reproducible via
-`scripts/run_unified_18s.sh` (single-chunk path). VLM (`prompt_vlm.py`) generalizes the prompt
-(proposes "a horse galloping..." for cxk). Remaining polish: pin the background framing (camera
-drift) and push identity higher (stronger/multi reference); compositional multi-object illusion
-(distribute cxk's parts across several objects) is the open creative direction.
+`scripts/run_unified_18s.sh` (single-chunk path).
+
+---
+
+## 2026-06-19 — Entry 10: polish pass + VLM reinforcer
+
+**VLM reworked to a prompt REINFORCER** (per user caveat — it must NOT invent a subject).
+`prompt_vlm.py` now takes the user's prompt + source and rewrites it to the objective (keeps the
+subject; adds full-body, source-matched motion, stable background, photoreal, luminance align).
+Test: `"a dog"` → `"a full body dog running and jumping dynamically across a simple stable
+unchanging background, photorealistic, highly detailed"`. Replaces hardcoded `prompt_engineering.py`.
+
+**Background-framing polish — investigated, original kept.** Two levers tried on the 18 s clip:
+(a) static-camera prompt + camera-motion negatives, (b) a FIXED sky→grass luminance gradient in
+the control's background. **Neither pinned the background `to_ref` metric** (~0.08, 1%), and the
+gradient *hurt* identity (67%→40%). Reason: Wan freely colorizes/details even a fixed-luminance
+background, so its HSV histogram evolves over 18 s; the strict `to_ref`-vs-frame-0 threshold
+cannot pass for any non-frozen generative scene. **But this is a metric limitation, not a real
+failure:** the result is ONE coherent green-field/blue-sky scene with **no cuts** (consecutive
+`min_to_prev ≈ 0.5`), which is exactly what the user's original "background changes grass→sand"
+complaint asked for. Identity 67% is near the ceiling for a *moving* dog (DINOv2 penalizes pose
+changes). **Decision:** keep `cxk_dog_UNIFIED_18s.mp4` (single-chunk, cond 0.7) as the deliverable;
+do not game the threshold. Next: compositional multi-object illusion (the open creative direction).

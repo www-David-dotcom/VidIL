@@ -3,12 +3,13 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# Required for the AnimateDiff illusion baseline + every-frame eval (main .venv).
+# Required for the AnimateDiff illusion demo + every-frame eval (main .venv).
 need=(
   "weights/sd15/model_index.json"
   "weights/animatediff-v3"
   "weights/controlnet-qrm-sd15/config.json"
   "weights/sam2/sam2_hiera_base_plus.pt"
+  "weights/ip-adapter/models/ip-adapter_sd15.safetensors"
   "weights/dinov2-base"
   "weights/clip-vit-l"
 )
@@ -23,10 +24,15 @@ for p in "${need[@]}"; do
   fi
 done
 
-# Iteration-4 video/VLM stack (isolated venvs; informational, not fatal).
-echo "--- iteration-4 (Wan-VACE video model + Qwen2.5-VL, separate venvs) ---"
-for p in "weights/wan-vace-1.3b" ".venv-wan/bin/python" ".venv-vlm/bin/python"; do
-  if [ -e "$p" ]; then echo "  ok    $p"; else echo "  todo  $p  (scripts/setup_wan.sh / setup_vlm.sh)"; fi
+# Optional: open-VQA realness gate (Qwen2.5-VL in an isolated venv; informational, not fatal).
+echo "--- optional: open-VQA realness gate (Qwen2.5-VL, separate venv) ---"
+for p in ".venv-vlm/bin/python"; do
+  if [ -e "$p" ]; then echo "  ok    $p"; else echo "  todo  $p  (scripts/setup_vlm.sh)"; fi
+done
+
+# Optional: 2nd depth ControlNet (off by default; only if generate.use_depth=true).
+for p in "weights/controlnet-depth-sd15/config.json" "weights/dpt-midas"; do
+  if [ -e "$p" ]; then echo "  ok    $p (optional, depth control)"; fi
 done
 
 if [ "$ok" -eq 1 ]; then

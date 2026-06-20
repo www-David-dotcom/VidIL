@@ -19,15 +19,24 @@ import yaml
 
 from .depth import extract_depth_control
 from .generate import GenConfig, IllusionGenerator, tau_to_knobs
-from .prompt_engineering import enhance_prompt, motion_from_masks
-from .silhouette import SilhouetteParams, propagate_masks, render_control
+from .prompt_vlm import assemble_prompt
+from .silhouette import (
+    SilhouetteParams,
+    geometry_hint,
+    propagate_masks,
+    render_control,
+    temporal_smooth_control,
+)
 from .video_io import read_source, restore_to_source, write_video
 
-# Anti-DRIFT (cuts/identity-flips/flicker), NOT anti-richness — a detailed moving scene is wanted.
+# Rich, general quality+anti-DRIFT negative (matches the baseline). Anti-cuts/identity-flips/
+# flicker and anti-deformity/blob, NOT anti-richness — a detailed moving scene is wanted. Always
+# applied as the base; the VLM's per-video negatives (if any) are appended on top.
 DEFAULT_NEGATIVE = (
-    "low quality, worst quality, blurry, deformed, distorted, watermark, text, ugly, "
-    "flickering, jitter, morphing, identity change, scene cut, montage, collage, "
-    "multiple scenes, teleporting"
+    "low quality, worst quality, blurry, deformed, distorted, disfigured, mutated, "
+    "extra limbs, bad anatomy, watermark, text, signature, crayon drawing, sketch, "
+    "cartoon, painting, flickering, jitter, morphing, identity change, scene cut, "
+    "montage, collage, multiple scenes, teleporting, cropped, out of frame, duplicate"
 )
 
 
@@ -57,6 +66,44 @@ def load_config(path: str) -> dict:
         return yaml.safe_load(f) or {}
 
 
+def reinforce_prompt_via_vlm(source: str, raw_prompt: str, base_negative: str,
+                             out_dir: str, hint: str = "") -> tuple[str, str]:
+    """Refine the user's prompt with the VLM reinforcer (Qwen2.5-VL, isolated ``.venv-vlm``).
+
+    The VLM watches the SOURCE video and rewrites the user's *own* prompt to fit the illusion
+    objective — a full-body subject, a motion matching the source, a rich coherent natural
+    background, photoreal — keeping the user's subject (it never swaps it). It runs in its own
+    venv as a subprocess (it needs transformers>=4.49, which conflicts with the generator's
+    pinned 4.46.3) and writes a JSON we map with :func:`scene_to_prompt`.
+
+    Returns ``(refined_positive, combined_negative)``. **No silent fallback**: if the VLM venv
+    is missing or the call fails, raise — use ``--no-enhance`` to run the raw prompt instead.
+    """
+    repo_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    vlm_py = os.path.join(repo_root, ".venv-vlm", "bin", "python")
+    if not os.path.exists(vlm_py):
+        raise SystemExit(
+            f"VLM venv not found at {vlm_py}. Run `bash scripts/setup_vlm.sh` to create it, "
+            "or pass --no-enhance to use the raw prompt verbatim."
+        )
+    os.makedirs(out_dir, exist_ok=True)
+    scene_path = os.path.join(out_dir, "_vlm_prompt.json")
+    # The parent has already set CUDA_VISIBLE_DEVICES to the chosen GPU; the child inherits it
+    # (so it uses that single device). The VLM loads then frees before the generator loads,
+    # so the two never co-reside in memory.
+    cmd = [vlm_py, "-m", "src.illusion.prompt_vlm",
+           "--source", source, "--prompt", raw_prompt, "--out", scene_path]
+    if hint:
+        cmd += ["--hint", hint]
+    print("      VLM reinforcer (.venv-vlm): watching source, refining prompt ...")
+    subprocess.run(cmd, cwd=repo_root, check=True)
+    with open(scene_path) as f:
+        scene = json.load(f)
+    # Deterministic assembler combines the user's subject + the VLM's video-grounded slots with the
+    # fixed illusion scaffold (full-body, photoreal, quality, matched negative).
+    return assemble_prompt(raw_prompt, scene, base_negative)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="Hidden-Motion Video Illusions")
     ap.add_argument("--source", required=True, help="source video path")
@@ -83,7 +130,11 @@ def main() -> None:
                          "percept (holistic). ~0.4-0.6. Overrides config silhouette.global_strength.")
     ap.add_argument("--anchor-factor", type=float, default=None,
                     help="IP-Adapter anchor control multiplier (only with --ip-scale): 1.0 = anchor "
-                         "carries the full illusion (vs 0.5 clean dog). Overrides config.")
+                         "carries the full illusion (vs 0.5 clean subject). Overrides config.")
+    ap.add_argument("--mask-smooth", type=float, default=None,
+                    help="temporally smooth the control field (sigma in frames, ~1-2) so the subject "
+                         "flows through the source motion instead of mechanically snapping to each "
+                         "source pose. Overrides config silhouette.temporal_smooth.")
     args = ap.parse_args()
 
     cfg = load_config(args.config)
@@ -117,6 +168,8 @@ def main() -> None:
     point = tuple(int(v) for v in args.point.split(",")) if args.point else None
     global_strength = (args.global_strength if args.global_strength is not None
                        else sil_cfg.get("global_strength", 0.0))
+    mask_smooth = (args.mask_smooth if args.mask_smooth is not None
+                   else sil_cfg.get("temporal_smooth", 0.0))
     sil_params = SilhouetteParams(
         sigma=knobs["sigma"],
         amplitude=sil_cfg.get("amplitude", 64.0),
@@ -124,6 +177,7 @@ def main() -> None:
         feather=sil_cfg.get("feather", 6.0),
         global_strength=global_strength,
         global_gamma=sil_cfg.get("global_gamma", 1.0),
+        temporal_smooth=mask_smooth,
         seed_point=point,
         box_frac=tuple(sil_cfg.get("box_frac", (0.2, 0.05, 0.8, 0.98))),
     )
@@ -132,12 +186,17 @@ def main() -> None:
           f"global={global_strength:.2f})")
     masks = propagate_masks(clip.frames, sil_params, device=device)
     control = [render_control(clip.frames[i], masks[i], sil_params) for i in range(len(clip.frames))]
+    if sil_params.temporal_smooth > 0:
+        print(f"      mask temporal smoothing (sigma={sil_params.temporal_smooth:.1f} frames)")
+        control = temporal_smooth_control(control, sil_params.temporal_smooth)
 
     if args.no_enhance:
         prompt, negative = args.prompt, args.negative
     else:
-        motion = motion_from_masks(masks)
-        prompt, negative = enhance_prompt(args.prompt, motion_hint=motion)
+        prompt, negative = reinforce_prompt_via_vlm(
+            args.source, args.prompt, args.negative,
+            out_dir=os.path.dirname(args.output) or ".",
+            hint=geometry_hint(masks))
         print(f"      prompt -> {prompt}")
 
     depth = None

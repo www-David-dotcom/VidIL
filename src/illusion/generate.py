@@ -64,8 +64,8 @@ class GenConfig:
     free_init_order: int = 4
     free_init_spatial: float = 0.25
     free_init_temporal: float = 0.25
-    # Second ControlNet (depth of the source subject) so the dog's coarse SHAPE matches cxk
-    # -> the hidden figure is legible from afar. Single sampling pass (MultiControlNet).
+    # Second ControlNet (depth of the source subject) so the generated subject's coarse SHAPE
+    # matches the source -> the hidden figure is legible from afar. Single pass (MultiControlNet).
     use_depth: bool = False
     depth_scale_lo: float = 0.25
     depth_scale_span: float = 0.35   # 0.25..0.6
@@ -80,10 +80,11 @@ class GenConfig:
     control_end_lo: float = 0.55
     control_end_span: float = 0.33   # 0.55..0.88
     # IP-Adapter identity/scene anchor (coherence fix): a single fixed reference SCENE image
-    # injected every frame locks the dog's breed/colour AND the background across the whole clip
-    # -> kills black->white->yellow + grass->sand drift, still ONE sampling loop. The reference is
-    # generated once (a short, lower-control pass = a clean recognizable dog-in-scene), so it also
-    # counteracts the blob tendency of strong control. Off unless --ip-scale > 0.
+    # injected every frame locks the subject's identity/colour AND the background across the clip
+    # -> kills identity drift (e.g. black->white->yellow) + background drift, still ONE sampling
+    # loop. The reference is generated once (a short, lower-control pass = a clean recognizable
+    # subject-in-scene), so it also counteracts the blob tendency of strong control. Off unless
+    # --ip-scale > 0.
     use_ip_adapter: bool = False
     ip_adapter_dir: str = "weights/ip-adapter"
     ip_adapter_subfolder: str = "models"
@@ -175,6 +176,7 @@ class IllusionGenerator:
         depth_scale: float = 0.0,
         depth_end: float = 0.5,
         ip_adapter_image: Image.Image | None = None,
+        steps: int | None = None,
     ) -> list[np.ndarray]:
         """Run one AnimateDiff-(Multi)ControlNet pass; return RGB uint8 frames.
 
@@ -217,7 +219,7 @@ class IllusionGenerator:
             controlnet_conditioning_scale=scale,
             control_guidance_start=start,
             control_guidance_end=end,
-            num_inference_steps=self.cfg.steps,
+            num_inference_steps=steps or self.cfg.steps,
             guidance_scale=self.cfg.guidance_scale,
             height=h,
             width=w,
@@ -238,9 +240,9 @@ class IllusionGenerator:
         k: int = 16,
     ) -> Image.Image:
         """Generate a short, lower-control pass and return its medoid frame as the identity/scene
-        anchor (a clean, recognizable dog-in-scene). Run BEFORE enable_ip_adapter so this pass is
-        itself un-anchored. Lower control (anchor_control_factor) keeps the anchor a natural dog
-        rather than a strong-illusion blob, so IP-Adapter then pulls the full clip toward clean."""
+        anchor (a clean, recognizable subject-in-scene). Run BEFORE enable_ip_adapter so this pass
+        is itself un-anchored. Lower control (anchor_control_factor) keeps the anchor a natural
+        subject rather than a strong-illusion blob, so IP-Adapter pulls the full clip toward clean."""
         k = min(k, len(control_frames))
         frames = self.generate(
             control_frames[:k], prompt, negative_prompt,

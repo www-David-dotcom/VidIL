@@ -50,3 +50,12 @@ runs/
 
 # Keep .gitkeep files
 !**/.gitkeep
+
+# Planning / coding-agent docs — kept on disk for reference, intentionally untracked
+/prompt.md
+/WORKLOAD.md
+/WORKLOG.md
+/CLUSTER_WORKFLOW.md
+/METHOD.md
+/PROBLEM.md
+/CLAUDE.md

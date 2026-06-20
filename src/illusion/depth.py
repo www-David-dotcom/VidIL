@@ -1,10 +1,11 @@
 """Second control signal: blurred subject depth.
 
-QR-Monster imprints *luminance* (cxk's light/dark), but on its own it does not reliably
-make the dog take cxk's *pose*. A depth ControlNet driven by the source subject's depth
-map (masked to cxk, background pushed far/black, then low-passed) imposes cxk's coarse 3-D
-shape — so the generated dog's silhouette matches the hidden figure (the Dalmatian effect)
-— while staying low-frequency enough not to carve a hard outline into the up-close percept.
+QR-Monster imprints *luminance* (the source subject's light/dark), but on its own it does
+not reliably make the generated subject take the source's *pose*. A depth ControlNet driven
+by the source subject's depth map (masked to the subject, background pushed far/black, then
+low-passed) imposes the source's coarse 3-D shape — so the generated subject's silhouette
+matches the hidden figure — while staying low-frequency enough not to carve a hard outline
+into the up-close percept.
 
 Runs as the *input* to a second ControlNet inside the same single sampling pass; it does
 not stack a model on another model's output.

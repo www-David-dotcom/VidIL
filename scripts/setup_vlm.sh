@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Set up an ISOLATED venv for the vision-language prompt proposer.
+# Set up an ISOLATED venv for the open-VQA realness gate (src/illusion/vqa_realness.py).
 #
 # The VLM (Qwen2.5-VL) needs transformers>=4.49, which conflicts with the generator's
 # pinned transformers==4.46.3 (diffusers 0.30.3 API). So it lives in its own venv and is
-# invoked as a subprocess that writes a prompt JSON; it never co-imports with the generator.
+# invoked as a subprocess that writes a JSON; it never co-imports with the generator.
 #
 #   bash scripts/setup_vlm.sh         # create .venv-vlm + install + download weights
 set -euo pipefail

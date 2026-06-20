@@ -8,9 +8,9 @@
 #     uv pip install "git+https://github.com/facebookresearch/sam2.git"
 
 [project]
-name = "hidden-motion-illusions"
+name = "vidil"
 version = "0.2.0"
-description = "Hidden-Motion Video Illusions — training-free spatial-frequency control of a video diffusion prior."
+description = "VidIl — Hidden-Motion Video Illusions: training-free spatial-frequency control of a video diffusion prior."
 requires-python = ">=3.10,<3.13"
 readme = "README.md"
 license = { text = "MIT" }

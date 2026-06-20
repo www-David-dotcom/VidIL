@@ -185,12 +185,13 @@ def illusion_and_flicker(gen: list[np.ndarray], src: list[np.ndarray], sigma: fl
                          masks: list[np.ndarray] | None = None) -> tuple[list, list, list]:
     """Per-frame illusion NCC (figure-masked AND whole-frame band-pass) + flicker MAE.
 
-    - ``ncc_masked``: from-afar NCC **within the source subject (cxk) region** (figure-focused;
-      validated to match perception — final_tau0.6 0.81 > the illusion-losing UNIFIED 0.59).
+    - ``ncc_masked``: from-afar NCC **within the source subject region** (figure-focused;
+      validated to match perception — a legible hidden figure scores high, a lost one low).
     - ``ncc_whole``: from-afar NCC over the **whole frame** on the gradient-removed band-pass
-      (``band_pass_band``) — the holistic 'the entire blurred frame collaborates to trace cxk'
-      the user demands, without the global-gradient bias that misranks raw whole-frame NCC.
-    Polarity matters: a convincing illusion makes the dog dark where cxk is dark (Dalmatian).
+      (``band_pass_band``) — the holistic 'the entire blurred frame collaborates to trace the
+      source' criterion, without the global-gradient bias that misranks raw whole-frame NCC.
+    Polarity matters: a convincing illusion makes the generated frame dark where the source is
+    dark (the Dalmatian black/white effect).
     """
     ncc_series, whole_series, mae_series = [], [], []
     gb_prev = None
@@ -296,7 +297,7 @@ def raft_flow_metrics(gen: list[np.ndarray], device: str) -> tuple[list, list]:
 def subject_identity(gen: list[np.ndarray], masks: list[np.ndarray], device: str,
                      ref_k: int = 8) -> tuple[list, list]:
     """DINOv2 cosine of the masked subject crop to a reference embedding and to the previous
-    frame. Catches identity drift (black dog -> white dog -> yellow dog)."""
+    frame. Catches identity drift (e.g. black -> white -> yellow subject)."""
     import torch
     from PIL import Image
     from transformers import AutoImageProcessor, AutoModel
@@ -586,9 +587,11 @@ def main() -> None:
     ap.add_argument("--generated", required=True)
     ap.add_argument("--source", required=True)
     ap.add_argument("--out-dir", required=True)
-    ap.add_argument("--subject", default="a dog", help="short subject phrase for CLIP")
-    ap.add_argument("--actions", default="a dog jumping and playing,a dog running",
-                    help="comma-separated action prompts for the X-CLIP gate")
+    ap.add_argument("--subject", required=True,
+                    help="short subject phrase for CLIP/VQA, e.g. 'a dog', 'a person', 'a car'")
+    ap.add_argument("--actions", default=None,
+                    help="comma-separated action prompts for the X-CLIP gate; "
+                         "if omitted, derived generically from --subject")
     ap.add_argument("--working-fps", type=float, default=12.0)
     ap.add_argument("--working-res", type=int, default=512)
     ap.add_argument("--no-raft", action="store_true")
@@ -602,9 +605,14 @@ def main() -> None:
     if args.gpu is not None:
         os.environ["CUDA_VISIBLE_DEVICES"] = str(args.gpu)
 
+    if args.actions:
+        actions = [a.strip() for a in args.actions.split(",") if a.strip()]
+    else:
+        # Subject-agnostic fallback so the gate works for any subject, not just the demo.
+        actions = [f"{args.subject} moving", f"{args.subject} in motion"]
     summary = evaluate(
         generated=args.generated, source=args.source, out_dir=args.out_dir,
-        subject=args.subject, actions=[a.strip() for a in args.actions.split(",") if a.strip()],
+        subject=args.subject, actions=actions,
         working_fps=args.working_fps, working_long_side=args.working_res,
         do_raft=not args.no_raft, do_clip=not args.no_clip, do_gate=not args.no_gate,
         do_semantic=not args.no_semantic, subject_mask=not args.no_subject_mask,

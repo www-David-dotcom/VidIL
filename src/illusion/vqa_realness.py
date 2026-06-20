@@ -1,7 +1,7 @@
 """Open-ended VQA realness gate (replaces the fooled binary CLIP classifier).
 
-The user's rule: do NOT ask a classifier "is this a dog?" (it rates fluffy unidentifiable
-blobs P(dog)=0.97). Instead ask a VLM open-endedly *what* the main subject is, THEN decide
+The user's rule: do NOT ask a classifier "is this a <subject>?" (it rates fluffy unidentifiable
+blobs P(subject)=0.97). Instead ask a VLM open-endedly *what* the main subject is, THEN decide
 whether that free-form answer is a clearly-recognizable instance of the target subject. A
 capable VLM names a blob "a white furry blob" and then answers "no", so blobs fail — exactly
 the realness the user wants, with the bar set high.
@@ -101,7 +101,8 @@ def score(video: str, subject: str, model_id: str = "Qwen/Qwen2.5-VL-7B-Instruct
 def main() -> None:
     ap = argparse.ArgumentParser(description="Open-ended VQA realness gate")
     ap.add_argument("--video", required=True)
-    ap.add_argument("--subject", default="dog")
+    ap.add_argument("--subject", required=True,
+                    help="subject phrase to gate recognizability on, e.g. 'dog', 'person', 'car'")
     ap.add_argument("--out", required=True)
     ap.add_argument("--model", default="Qwen/Qwen2.5-VL-7B-Instruct")
     ap.add_argument("--n-frames", type=int, default=12)

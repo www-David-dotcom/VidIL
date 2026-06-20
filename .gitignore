@@ -55,7 +55,10 @@ runs/
 /PROBLEM.md
 /CLAUDE.md
 
-# demo files
+
+# demo files and report files
 !demo/cxk_basketball.mp4
 !demo/demo.mp4
 demo/*
+!report/assets
+report/*

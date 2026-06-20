@@ -195,24 +195,25 @@ def geometry_hint(masks: list[np.ndarray]) -> str:
         cxs.append(float(xs.mean()))
         cys.append(float(ys.mean()))
     if not aspects:
-        return "the source subject geometry is indeterminate; assume a dynamic full-body pose"
+        return ("the source figure's geometry is indeterminate; lay out the output's light/dark to "
+                "loosely match the source")
     aspect = float(np.median(aspects))
     sx = float(np.std(cxs)) if len(cxs) > 1 else 0.0
     sy = float(np.std(cys)) if len(cys) > 1 else 0.0
     if aspect > 1.15:
-        shape, pose = "TALL and UPRIGHT", "a tall, upright full-body action"
+        shape = "TALL and UPRIGHT"
     elif aspect < 0.85:
-        shape, pose = "WIDE and LOW", "a low, elongated full-body action"
+        shape = "WIDE and LOW"
     else:
-        shape, pose = "roughly SQUARE in proportion", "a balanced full-body action"
+        shape = "roughly SQUARE in proportion"
     if (sx + sy) > 6.0:
         axis = "VERTICAL (up and down)" if sy >= sx else "HORIZONTAL (side to side)"
         motion = f"moves DYNAMICALLY with the dominant motion axis {axis}"
     else:
         motion = "is fairly STATIC"
-    return (f"the source subject is {shape} (height/width aspect ~{aspect:.2f}) and {motion}; "
-            f"pick a subject variety and a natural full-body action consistent with {pose} — "
-            f"do not force an extreme or contorted pose")
+    return (f"from afar the output's coarse bright/dark mass must trace a {shape} figure "
+            f"(height/width aspect ~{aspect:.2f}) that {motion}; use this ONLY to lay out the "
+            f"output's light/dark — it is NOT a description of the user's subject")
 
 
 def render_control(frame: np.ndarray, mask: np.ndarray, params: SilhouetteParams) -> np.ndarray:

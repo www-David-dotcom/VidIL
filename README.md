@@ -145,29 +145,25 @@ motion); the assembler adds the full-body / photoreal scaffold and the matched n
 ---
 
 ## Evaluate
+One script produces all **five** evaluation results in `outputs/eval/demo/` —
+`montage.mp4`, `metrics.png`, `per_frame.csv`, `summary.json`, and `vqa.json`:
+
 ```bash
-.venv/bin/python -m src.illusion.evaluate \
-    --generated outputs/cxk_dog_holistic_ip_18s.mp4 \
-    --source    demo/cxk_basketball.mp4 \
-    --subject   "a dog" \
-    --out-dir   outputs/eval/demo \
-    --gpu 6
+bash scripts/run_eval.sh                 # eval the demo -> outputs/eval/demo
+# or fully parameterized:
+bash scripts/run_eval.sh <generated.mp4> <source.mp4> "<subject>" <out_dir> <gpu>
 ```
+
+It runs `src.illusion.evaluate` (in `.venv`) for the every-frame metrics and
+`src.illusion.vqa_realness` (in `.venv-vlm`) for the VQA gate, bridging the two venvs for you.
 
 Key metrics written to `outputs/eval/demo/summary.json`:
 
-- **illusion NCC** — How the illusion from source video is preserved.
-- **RAFT warp-error** & **flicker MAE** — temporal coherence. 
+- **illusion NCC** — How the illusion from the source video is preserved.
+- **RAFT warp-error** & **flicker MAE** — temporal coherence.
 - **X-CLIP** — action coherence.
-
-Another metric is **VQA gate**. It asks *what* the subject is to check whether we've fully integrated the user prompt instead of generating artifacts:
-
-```bash
-.venv-vlm/bin/python -m src.illusion.vqa_realness \
-    --video outputs/cxk_dog_holistic_ip_18s.mp4 \
-    --subject "dog" --n-frames 16 \
-    --out outputs/eval/demo/vqa.json --gpu <gpu>
-```
+- **VQA gate** — asks *what* the subject is, to check we've realized the user prompt instead of
+  generating artifacts.
 
 Metrics of the demo is shown below:
 

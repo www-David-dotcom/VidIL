@@ -53,60 +53,52 @@ _COLOR_WORDS = (
 
 SYSTEM = (
     "You rewrite a user's prompt for a hybrid-image video illusion: up close the video looks like "
-    "the USER's subject; from afar (blurred) its coarse BRIGHT/DARK layout must reproduce the "
-    "SOURCE shown as ordered time-windows. CRITICAL: the source shows a DIFFERENT subject, used "
-    "ONLY for its light/dark layout — NEVER describe, name, or reproduce the source's subject (if "
-    "the source shows a person, you do NOT output a person). You always describe the USER's "
-    "subject. Produce RICH, but SHORT, field values. Rules:\n"
-    "1. Keep the user's subject; add no other subjects.\n"
-    "2. The subject must read as a CRISP, recognizable real instance — never a fuzzy blob: give a "
-    "SHORT, DETAILED coloring/markings phrase (e.g. 'black and white'). AVOID fluffy/soft/furry "
-    "wording, which smears into an unrecognizable blob.\n"
-    "3. CONTRAST: if the source is high-contrast (dark subject vs bright surround, or vice versa), "
-    "use the MAXIMUM light/dark bi-coloring — near-BLACK and near-WHITE (e.g. 'black and white') — "
-    "so the subject's dark parts fall as dark as the source's and its light parts as light. Avoid "
-    "washed mid-tones (plain brown/tan/grey). (Skip only if the user already named a colour.)\n"
-    "4. BACKGROUND: match the source background's BRIGHTNESS; ONE coherent, bright natural scene "
-    "with (a) a TEXTURED FOREGROUND GROUND COVER the subject moves THROUGH (e.g. tall meadow grass, "
-    "a grassy field) — this grounds the subject and gives a sharp, clean foreground instead of "
-    "empty haze — and (b) LAYERED DISTANT features for depth (distant trees, rolling hills, "
-    "dramatic clouds) with natural atmosphere. Rich but calm: keep busy elements DISTANT and still. "
-    "AVOID close ANIMATED clutter (crashing waves, swaying foreground trees, crowds) and do NOT "
-    "copy the literal source location.\n"
-    "5. MOTION: output ONLY how the USER's subject NATURALLY moves at speed — its OWN locomotion "
-    "verbs (an animal: running, galloping, bounding, leaping; a vehicle: speeding) in the DIRECTION "
-    "from the geometric facts (horizontal -> running/galloping forward; vertical -> leaping/jumping "
-    "up), moving THROUGH the foreground ground cover. Describe the SUBJECT's locomotion ONLY. NEVER "
-    "describe or copy the SOURCE's pose or action — do NOT write 'dancing', 'bent knees', 'waving', "
-    "'arms', 'standing', or anything the source's subject does. Keep the subject in its natural "
-    "stance; no static adjectives ('energetic', 'dynamic') alone."
+    "the USER's subject; from afar (blurred) its coarse BRIGHT/DARK layout must reproduce a SOURCE "
+    "video shown as ordered time-windows. The source is used ONLY for its light/dark layout.\n"
+    "HARD RULES:\n"
+    "1. ALWAYS describe the USER's subject. NEVER describe, name, or reproduce the SOURCE's subject "
+    "or its actions (if the source shows a person dancing, you output NEITHER a person NOR dancing).\n"
+    "2. NEVER reuse the wording of these instructions. EVERY field value MUST be specific to the "
+    "USER's subject and to what you actually see in THIS source. A value that could fit some other "
+    "generic subject is WRONG — rewrite it for the user's subject.\n"
+    "3. CONTRAST: arrange the subject's coarse DARK and LIGHT areas to match the source's layout "
+    "(dark where the source is dark, light where it is light). If the source is high-contrast, give "
+    "the subject strongly contrasting tones. Skip if the user already fixed the colours.\n"
+    "4. DEPICT THE SUBJECT NATURALLY FOR WHAT IT IS:\n"
+    "   - a MOVING subject (animal / person / vehicle): show it in its OWN natural full-body motion "
+    "with action verbs that suit it (running, flying, swimming, driving), in a setting it belongs "
+    "in.\n"
+    "   - a STATIC subject, OBJECT, or a SCENE / place / landscape / building: show it calmly and "
+    "naturally; its 'motion' is at most a gentle ambient or camera character (shifting light, "
+    "drifting clouds, a slow pan) — NOT locomotion.\n"
+    "5. ONE coherent, bright, photoreal place with natural DEPTH (a near element plus distant "
+    "features that suit the scene — hills, trees, peaks, sky, skyline, water…), overall brightness "
+    "matched to the source; no cuts, no added subjects, never copy the literal source location."
 )
 USER = (
-    'The user\'s subject is: "{user_prompt}". You must describe THIS, never the source\'s subject.\n'
-    "MEASURED geometric facts about the source (from segmentation — TRUST THESE over your own "
-    "visual reading): {hint}\n"
-    "You are shown {n} ordered source windows above (for the source's overall ENERGY and DIRECTION "
-    "only — do NOT catalog or copy what the source's subject does). Reply with ONLY a JSON object:\n"
+    'The user\'s subject is: "{user_prompt}". Describe THIS — never the source\'s subject.\n'
+    "Measured geometric facts about the source (use ONLY to match the from-afar layout): {hint}\n"
+    "The {n} source windows above are ONLY for the source's overall ENERGY, DIRECTION and bright/dark "
+    "layout — do NOT catalog or copy what the source's subject does. Reply with ONLY a JSON object "
+    'whose EVERY value is specific to "{user_prompt}":\n'
     "{{\n"
-    '  "subject_appearance": "<SHORT coloring/markings for the user\'s subject (e.g. \'black and '
-    "white'); strongly high-contrast / bi-colored if the source is high-contrast; EMPTY only if "
-    'the user already named a colour>",\n'
-    '  "motion": "<the USER subject\'s OWN natural locomotion at speed (running/galloping/leaping '
-    "per the geometry direction) moving THROUGH the foreground; action verbs only; NEVER copy the "
-    'source\'s pose/action (no \'dancing\', \'bent knees\', \'standing\')>",\n'
-    '  "background": "<ONE coherent, bright natural scene with a TEXTURED FOREGROUND ground cover '
-    "the subject moves through (e.g. tall meadow grass) PLUS layered DISTANT features (distant "
-    "trees, hills, dramatic clouds) and natural atmosphere; rich but calm, no close/animated "
-    'clutter; no cuts; do NOT copy the source location>",\n'
-    '  "negative": ["<terms to avoid: changing background, scene cut, multiple subjects, deformed, '
-    'fuzzy blob>"]\n'
+    '  "subject_kind": "<classify the USER subject from the USER\'s words ONLY, NOT from what the '
+    "source shows: creature | person | vehicle | object | scene — a place, building, room, temple, "
+    'or landscape is a SCENE, even if the source video shows a moving person or animal>",\n'
+    '  "subject_appearance": "<short colours/tones for the user\'s subject so its dark/light can '
+    "match the source; for a high-contrast source prefer strongly contrasting tones; EMPTY if the "
+    'user already fixed the colours>",\n'
+    '  "motion": "<a MOVING subject: its OWN natural full-body action (action verbs); a STATIC '
+    "subject / object / scene: a gentle ambient or camera character (drifting clouds, shifting "
+    'light, slow pan); NEVER the source\'s action>",\n'
+    '  "background": "<the wider setting "{user_prompt}" belongs in: ONE coherent bright scene with '
+    'natural depth, brightness matched to the source; no cuts; do NOT copy the source location>",\n'
+    '  "negative": ["<terms to avoid: changing background, scene cut, multiple subjects, deformed>"]\n'
     "}}\n"
-    "Example field values for a DIFFERENT subject + a dark, dynamic source on a bright background "
-    "(adapt, do NOT copy): subject_appearance 'black and white', motion 'running, leaping and "
-    "bounding through tall grass', background 'tall sunlit meadow grass with distant trees and "
-    "dramatic clouds'."
+    'Every value must describe "{user_prompt}" — not any other subject and not any wording from '
+    "these instructions."
 )
-_KEYS = ("subject_appearance", "motion", "background", "negative")
+_KEYS = ("subject_kind", "subject_appearance", "motion", "background", "negative")
 
 
 def _has_color(text: str) -> bool:
@@ -131,16 +123,20 @@ def assemble_prompt(user_subject: str, scene: dict, base_negative: str,
                     inject_contrast_default: bool = True) -> tuple[str, str]:
     """Deterministically assemble (positive, negative) from the user's subject + the VLM fields.
 
-    Uses the VLM's rich ``subject_phrase`` (a specific, detailed rendering of the user's subject)
-    plus its motion/background, wrapped in the fixed scaffold (full-body, photoreal, quality) with
-    order-preserving de-duplication and ``base_negative`` + the VLM's extra negatives. A
-    high-contrast fallback guarantees a legible figure if no colour was supplied anywhere.
+    Wraps the VLM's short fields (appearance, motion, background) around the user's OWN subject noun
+    (so the source's subject can never leak in) in a fixed scaffold (full-body / photoreal / quality
+    / atmosphere), de-duplicated, with ``base_negative`` + the VLM's extra negatives. The scaffold
+    adapts to ``subject_kind``: a SCENE / landscape drops the "full body" framing and the
+    high-contrast figure default (its tones come from the VLM), since those only fit a discrete
+    subject.
     """
     user_subject = re.sub(r"\s+", " ", user_subject).strip().rstrip(".,")
-    # Build the subject from the USER's noun (always preserved, so the source's subject can never
-    # leak in): insert a SHORT appearance after the article, then append a SHORT texture.
+    kind = str(scene.get("subject_kind", "")).strip().lower()
+    is_scene = kind in ("scene", "landscape", "place", "environment")
+    # Appearance: insert a SHORT colour after the article. The high-contrast "Dalmatian" default is a
+    # DISCRETE-FIGURE heuristic, so skip it for scenes (their tones come from the VLM/prompt).
     appearance = str(scene.get("subject_appearance", "")).strip().rstrip(".,")
-    if not appearance and inject_contrast_default and not _has_color(user_subject):
+    if not appearance and inject_contrast_default and not is_scene and not _has_color(user_subject):
         appearance = HIGH_CONTRAST_DEFAULT
     if appearance:
         m = re.match(r"^(a|an|the)\s+(.*)", user_subject, flags=re.IGNORECASE)
@@ -148,9 +144,14 @@ def assemble_prompt(user_subject: str, scene: dict, base_negative: str,
     else:
         subject = user_subject
 
-    motion = str(scene.get("motion", "")).strip().rstrip(".,") or DEFAULT_MOTION
+    motion = str(scene.get("motion", "")).strip().rstrip(".,")
+    if not motion:
+        motion = "a slow, calm establishing shot" if is_scene else DEFAULT_MOTION
     background = str(scene.get("background", "")).strip().rstrip(".,") or DEFAULT_BACKGROUND
-    parts = [subject, FULLBODY, motion, background, ATMOSPHERE, PHOTOREAL, QUALITY]
+    # "full body, entire body visible" only fits a discrete subject, not a scene.
+    parts = [subject, motion, background, ATMOSPHERE, PHOTOREAL, QUALITY]
+    if not is_scene:
+        parts.insert(1, FULLBODY)
 
     seen, clauses = set(), []
     for clause in ", ".join(parts).split(", "):
@@ -251,3 +252,6 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
+
+

@@ -5,13 +5,8 @@
 .claude
 .mcp.json
 
-# Proposal: track source (.tex/.md/assets); LaTeX build artifacts stay ignored
-# (pdf via line below; log/aux/out/fls/fdb/synctex via the global rules).
-proposal/*
-!proposal/proposal.tex
-!proposal/proposal.md
-!proposal/assets/
-proposal/*.pdf
+# Proposal: untracked entirely (kept on disk, not committed)
+proposal/
 *.synctex.gz
 *.aux
 *.fdb_latexmk

@@ -32,7 +32,7 @@ dist/
 .ipynb_checkpoints/
 
 # Environments
-.venv/
+.venv*/
 venv/
 env/
 

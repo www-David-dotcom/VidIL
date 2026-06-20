@@ -44,15 +44,15 @@ hf_download() {
 echo "==> Hugging Face download settings: HF_MAX_WORKERS=$HF_MAX_WORKERS, HF_HUB_DISABLE_XET=$HF_HUB_DISABLE_XET"
 echo "==> Cache: HF_HOME=${HF_HOME:-$WEIGHTS_DIR/.hf-home}, HF_HUB_CACHE=${HF_HUB_CACHE:-$WEIGHTS_DIR/.hf-cache}"
 
-echo "==> [1/9] SD 1.5 base"
+echo "==> [1/7] SD 1.5 base"
 hf_download stable-diffusion-v1-5/stable-diffusion-v1-5 \
     --local-dir "$WEIGHTS_DIR/sd15"
 
-echo "==> [2/9] AnimateDiff motion adapter v3"
+echo "==> [2/7] AnimateDiff motion adapter v3"
 hf_download guoyww/animatediff-motion-adapter-v1-5-3 \
     --local-dir "$WEIGHTS_DIR/animatediff-v3"
 
-echo "==> [3/9] QR-Code-Monster ControlNet"
+echo "==> [3/7] QR-Code-Monster ControlNet"
 hf_download monster-labs/control_v1p_sd15_qrcode_monster \
     --local-dir "$WEIGHTS_DIR/controlnet-qrm-sd15"
 

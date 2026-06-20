@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Download all pretrained weights listed in WORKLOAD.md §2 (Pretrained weights).
+# Download the pretrained weights the VidIl demo + evaluation need.
 #
-# Total disk: ~25 GB. All weights live under $WEIGHTS_DIR (default ./weights/)
-# and are symlinked or referenced by absolute path in configs/*.yaml.
+# Total disk: ~15 GB. All weights live under $WEIGHTS_DIR (default ./weights/)
+# and are referenced by path from src/illusion/*.py.
 #
 # Requires: `hf` CLI  (installed by the project `huggingface_hub` dependency).
 
@@ -35,11 +35,6 @@ export OMP_NUM_THREADS="${OMP_NUM_THREADS:-1}"
 export MKL_NUM_THREADS="${MKL_NUM_THREADS:-1}"
 export OPENBLAS_NUM_THREADS="${OPENBLAS_NUM_THREADS:-1}"
 export NUMEXPR_NUM_THREADS="${NUMEXPR_NUM_THREADS:-1}"
-if [[ -n "${SLURM_TMPDIR:-}" ]]; then
-    export TMPDIR="${TMPDIR:-$SLURM_TMPDIR}"
-    export HF_HOME="${HF_HOME:-$SLURM_TMPDIR/hf-home}"
-    export HF_HUB_CACHE="${HF_HUB_CACHE:-$SLURM_TMPDIR/hf-cache}"
-fi
 mkdir -p "$WEIGHTS_DIR" "${HF_HOME:-$WEIGHTS_DIR/.hf-home}" "${HF_HUB_CACHE:-$WEIGHTS_DIR/.hf-cache}"
 
 hf_download() {
@@ -49,60 +44,39 @@ hf_download() {
 echo "==> Hugging Face download settings: HF_MAX_WORKERS=$HF_MAX_WORKERS, HF_HUB_DISABLE_XET=$HF_HUB_DISABLE_XET"
 echo "==> Cache: HF_HOME=${HF_HOME:-$WEIGHTS_DIR/.hf-home}, HF_HUB_CACHE=${HF_HUB_CACHE:-$WEIGHTS_DIR/.hf-cache}"
 
-echo "==> [1/9] SD 1.5 base"
+echo "==> [1/7] SD 1.5 base"
 hf_download stable-diffusion-v1-5/stable-diffusion-v1-5 \
     --local-dir "$WEIGHTS_DIR/sd15"
 
-echo "==> [2/9] AnimateDiff motion adapter v3"
+echo "==> [2/7] AnimateDiff motion adapter v3"
 hf_download guoyww/animatediff-motion-adapter-v1-5-3 \
     --local-dir "$WEIGHTS_DIR/animatediff-v3"
 
-echo "==> [3/9] QR-Code-Monster ControlNet"
+echo "==> [3/7] QR-Code-Monster ControlNet"
 hf_download monster-labs/control_v1p_sd15_qrcode_monster \
     --local-dir "$WEIGHTS_DIR/controlnet-qrm-sd15"
 
-echo "==> [4/9] SoftEdge + Depth ControlNets"
-hf_download lllyasviel/control_v11p_sd15_softedge \
-    --local-dir "$WEIGHTS_DIR/controlnet-softedge-sd15"
-hf_download lllyasviel/control_v11f1p_sd15_depth \
-    --local-dir "$WEIGHTS_DIR/controlnet-depth-sd15"
-
-echo "==> [5/9] IP-Adapter (h94)"
+echo "==> [4/7] IP-Adapter (h94) — identity/scene anchor for the holistic_ip demo"
 hf_download h94/IP-Adapter --local-dir "$WEIGHTS_DIR/ip-adapter"
-hf_download h94/IP-Adapter-FaceID --local-dir "$WEIGHTS_DIR/ip-adapter-faceid"
 
-echo "==> [6/9] SAM 2 (segmentation, video-aware)"
+echo "==> [5/7] SAM 2 (segmentation, video-aware)"
 hf_download facebook/sam2-hiera-base-plus \
     --local-dir "$WEIGHTS_DIR/sam2"
 
-echo "==> [7/9] Grounding DINO"
-hf_download IDEA-Research/grounding-dino-base \
-    --local-dir "$WEIGHTS_DIR/grounding-dino-base"
-
-echo "==> [8/9] DPT depth"
-hf_download intel/dpt-hybrid-midas \
-    --local-dir "$WEIGHTS_DIR/dpt-midas"
-
-echo "==> [9/9] Eval encoders (CLIP-L + DINOv2-base)"
+echo "==> [6/7] Eval encoders (CLIP-L + DINOv2-base)"
 hf_download openai/clip-vit-large-patch14 \
     --local-dir "$WEIGHTS_DIR/clip-vit-l"
 hf_download facebook/dinov2-base \
     --local-dir "$WEIGHTS_DIR/dinov2-base"
 
-# MediaPipe Face Landmarker (not on HF; pulled from Google CDN)
-echo "==> MediaPipe Face Landmarker"
-# The MediaPipe task bundle includes face landmarks and blendshape prediction.
-# Keep the historical local filename because src/structure/landmarks.py expects it.
-curl -fL --retry 5 --retry-delay 5 --connect-timeout 30 \
-    -o "$WEIGHTS_DIR/face_landmarker_v2_with_blendshapes.task" \
-    "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/latest/face_landmarker.task"
-if [[ ! -s "$WEIGHTS_DIR/face_landmarker_v2_with_blendshapes.task" ]] || \
-   grep -q "<Error>" "$WEIGHTS_DIR/face_landmarker_v2_with_blendshapes.task"; then
-    echo "ERROR: MediaPipe Face Landmarker download produced an invalid task file." >&2
-    exit 1
-fi
+echo "==> [7/7] OPTIONAL: depth ControlNet + DPT (only if generate.use_depth=true; off by default)"
+hf_download lllyasviel/control_v11f1p_sd15_depth \
+    --local-dir "$WEIGHTS_DIR/controlnet-depth-sd15"
+hf_download intel/dpt-hybrid-midas \
+    --local-dir "$WEIGHTS_DIR/dpt-midas"
 
-# RAFT (loaded automatically by torchvision; no manual download needed)
+# RAFT (loaded automatically by torchvision; no manual download needed).
+# X-CLIP + VideoMAE eval gates auto-download from the HF hub on first use.
 
 echo
 echo "Done. Total: $(du -sh "$WEIGHTS_DIR" | cut -f1)"

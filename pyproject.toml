@@ -1,85 +1,60 @@
-# Managed by `uv`. See WORKLOAD.md §Environment.
+# Managed by `uv`.
 #
 # First-time setup:
 #     curl -LsSf https://astral.sh/uv/install.sh | sh        # install uv
 #     uv sync                                                 # install deps + create .venv
 #
-# Add a dependency:
-#     uv add diffusers
-# Remove a dependency:
-#     uv remove diffusers
-# Run a command in the env:
-#     uv run python -m src.pipeline --teacher ...
+# SAM 2 is installed from source (not on PyPI):
+#     uv pip install "git+https://github.com/facebookresearch/sam2.git"
 
 [project]
-name = "hidden-portrait"
-version = "0.1.0"
-description = "Temporal Hidden-Portrait Illusion — video-conditioned hidden-image illusion generator."
+name = "vidil"
+version = "0.2.0"
+description = "VidIl — Hidden-Motion Video Illusions: training-free spatial-frequency control of a video diffusion prior."
 requires-python = ">=3.10,<3.13"
 readme = "README.md"
 license = { text = "MIT" }
 authors = [
-    { name = "Hidden-Portrait Team" },
+    { name = "Multimodal DL project" },
 ]
 dependencies = [
-    # Core diffusion stack
+    # Diffusion stack (the single AnimateDiff-ControlNet pass)
     "torch>=2.3,<2.5",
     "torchvision>=0.18,<0.20",
-    "diffusers>=0.30",
-    "transformers>=4.44,<5",
+    "diffusers==0.30.3",
+    "transformers==4.46.3",
     "accelerate>=0.33",
-    "peft>=0.12",
+    "peft>=0.12",            # only for the optional LoRA stretch (off critical path)
     "safetensors",
     "einops",
-    "omegaconf",
     "huggingface_hub",
-    # Vision tools
+    # SAM 2 deps (the package itself is installed from source)
+    "hydra-core",
+    "iopath",
+    "omegaconf",
+    # Vision / video IO
     "opencv-python",
-    "mediapipe",
     "Pillow",
-    "scikit-image",
-    "kornia",
-    # Video / IO
     "imageio[ffmpeg]",
     "av",
-    "webdataset",
-    "decord",
-    # Eval encoders
-    "ftfy",
-    "regex",
-    "open_clip_torch",
-    # Configuration & UX
+    # Config & UX
     "pyyaml",
     "tqdm",
     "rich",
-    "typer",
-    # Human-study UI
-    "streamlit",
-    # Notebooks
-    "jupyter",
+    # Evaluation (every-frame metrics) & post-processing
     "matplotlib",
-    "seaborn",
-    "controlnet-aux>=0.0.10",
-    "pyarrow>=24.0.0",
+    "color-matcher",
 ]
 
 [dependency-groups]
 dev = [
-    "pre-commit",
     "ruff",
 ]
 
-# Heavy / source-installed deps that won't resolve via PyPI go in scripts/install_extras.sh:
-#   - SAM 2 (facebookresearch/sam2)
-#   - Grounding DINO (IDEA-Research/GroundingDINO)
-#   - PTDiffusion (vendored into src/teacher/ptdiffusion/, not pip-installed)
-#   - AnyV2V (vendored into src/eval/baselines/, not pip-installed)
-
 [tool.uv]
-package = false                       # workspace mode — don't try to build/install this project itself
+package = false
 
 [tool.uv.sources]
-# When CUDA-specific torch wheels are needed, uncomment and pin:
 torch = [{ index = "pytorch-cu121" }]
 torchvision = [{ index = "pytorch-cu121" }]
 
@@ -95,5 +70,5 @@ target-version = "py310"
 [tool.ruff.lint]
 select = ["E", "F", "I", "W", "UP", "B", "RUF"]
 ignore = [
-    "E501",   # let formatter handle long lines
+    "E501",
 ]

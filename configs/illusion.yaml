@@ -1,0 +1,62 @@
+# Hidden-Motion Video Illusions — single config.
+# The CLI exposes only --temperature; everything else is here.
+
+seed: 1234
+
+# Working grid the diffusion runs on (output is resampled back to source meta).
+working:
+  fps: 12.0
+  long_side: 512
+
+# S: silhouette extraction (SAM 2 + soft gray-based value field).
+# QR-Monster v2 reads mid-gray (128) as "free" and pulls dark/light by distance from gray.
+# Operating point found by metric-guided sweep (figure-NCC + open-VQA): strong real-luminance
+# structure (value_strength high, low blur) makes the source clearly legible from afar while the
+# subject stays natural and recognizable up close (the Dalmatian black/white-outfit effect).
+silhouette:
+  amplitude: 105.0        # peak deviation from mid-gray (0..127); imprint contrast
+  value_strength: 0.9     # ~1 = carry real source luminance structure (Dalmatian effect)
+  feather: 4.0            # mask-edge feather sigma (px) -> soft alpha, no hard outline
+  # Whole-frame (holistic) illusion: also imprint the source's coarse luminance OUTSIDE the
+  # subject so the surround collaborates on the from-afar percept. Raises the whole-frame NCC
+  # markedly while the subject-masked NCC is held — the holistic, scene-wide illusion.
+  global_strength: 0.5    # 0 = legacy subject-only; ~0.5 = surround carries the source structure
+  global_gamma: 1.0       # >1 softens the global term's mid-tones
+  # Temporal smoothing of the control field (sigma in frames; CLI: --mask-smooth). >0 lets the
+  # subject FLOW through the source's coarse motion instead of mechanically snapping to each source
+  # pose (e.g. a dog rigidly copying a dance). ~1.0-1.5 trades a little from-afar sharpness for much
+  # more natural motion + fewer blobs; 0 = the razor illusion (rigid pose-tracking).
+  temporal_smooth: 1.0
+
+# G: AnimateDiff-ControlNet + the temperature->knob schedules.
+generate:
+  steps: 28
+  guidance_scale: 7.5
+  context_length: 16            # AnimateDiff v3 native window
+  context_stride: 2             # FreeNoise overlap (stride < length); smaller = smoother
+  noise_type: repeat_context    # shared noise block per window -> stable background
+  qrm_subfolder: v2             # QR-Monster v2 (stronger, gray-blend aware)
+  dtype: float16
+  # FreeInit: iterative low-freq noise reinit. Gaussian (paper default) preserves texture;
+  # Butterworth over-smoothed into a washed/"crayon" look.
+  free_init_iters: 3
+  free_init_method: gaussian
+  free_init_spatial: 0.25
+  free_init_temporal: 0.25
+  # Optional 2nd ControlNet (subject depth -> generated subject posed like the source). Off: depth
+  # darkens the subject and hurts naturalness; luminance control alone carries the figure. Available.
+  use_depth: false
+  depth_scale_lo: 0.25
+  depth_scale_span: 0.35
+  depth_end_lo: 0.30
+  depth_end_span: 0.30
+  # tau -> low-pass sigma:        coarse-only (afar) .. sharper (more visible)
+  sigma_hi: 8.0
+  sigma_lo: 3.0
+  # tau -> QR-Monster scale:      1.0 .. 1.92  (imprint strength; tau=0.6 -> ~1.55)
+  scale_lo: 1.0
+  scale_span: 0.92
+  control_start: 0.0
+  # tau -> control end fraction:  0.55 .. 0.88  (early steps fix layout, late steps add fur)
+  control_end_lo: 0.55
+  control_end_span: 0.33

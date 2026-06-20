@@ -1,7 +1,3 @@
-"""Temporal Hidden-Portrait Illusion — source root.
+"""Hidden-Motion Video Illusions — training-free spatial-frequency control of a video diffusion prior."""
 
-Read src/contracts.py first; it defines the three handoff types every module
-agrees on.
-"""
-
-__version__ = "0.1.0"
+__version__ = "0.2.0"

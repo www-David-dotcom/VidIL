@@ -5,8 +5,13 @@
 .claude
 .mcp.json
 
-# Proposal/report artifacts are kept outside source control
-proposal/
+# Proposal: track source (.tex/.md/assets); LaTeX build artifacts stay ignored
+# (pdf via line below; log/aux/out/fls/fdb/synctex via the global rules).
+proposal/*
+!proposal/proposal.tex
+!proposal/proposal.md
+!proposal/assets/
+proposal/*.pdf
 *.synctex.gz
 *.aux
 *.fdb_latexmk
@@ -27,25 +32,15 @@ dist/
 .ipynb_checkpoints/
 
 # Environments
-.venv/
+.venv*/
 venv/
 env/
 
 # Project — large artifacts that must NOT be committed
-data/raw
-data/source_videos/
-data/references/
-data/normalization_manifest.json
-data/structures/
-data/training_triplets/
+data/
 weights
-outputs/teacher/
-outputs/student/
-outputs/student_ckpts/
-outputs/baselines/
-outputs/metrics/
-outputs/frames/
-outputs/videos/
+outputs/*
+!outputs/.gitkeep
 
 # Logs
 logs/
@@ -55,3 +50,12 @@ runs/
 
 # Keep .gitkeep files
 !**/.gitkeep
+
+# Planning / coding-agent docs — kept on disk for reference, intentionally untracked
+/prompt.md
+/WORKLOAD.md
+/WORKLOG.md
+/CLUSTER_WORKFLOW.md
+/METHOD.md
+/PROBLEM.md
+/CLAUDE.md

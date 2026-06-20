@@ -16,7 +16,6 @@ The production of the demo video runs in about 10 minutes on one A100-40GB GPU. 
 ```
 .
 ├── README.md                      ← this file
-├── proposal/                      ← proposal.md / proposal.tex (method write-up)
 ├── configs/illusion.yaml          ← the single generation config
 ├── scripts/
 │   ├── download_weights.sh        ← fetch all model weights (~15 GB)
@@ -33,7 +32,7 @@ The production of the demo video runs in about 10 minutes on one A100-40GB GPU. 
 │   ├── evaluate.py                ← every-frame metrics + montage/plots/CSV
 │   ├── vqa_realness.py            ← open-ended VQA recognizability gate (.venv-vlm)
 │   └── cli.py                     ← wires S → prompt → G → restore → deflicker → mp4
-├── demo/                          ← cxk_basketball.mp4 (+ reference images)
+├── demo/                          ← cxk_basketball.mp4
 ├── weights/                       ← model weights (gitignored; see download_weights.sh)
 └── outputs/                       ← generated mp4 + sidecars (gitignored)
 ```
@@ -167,7 +166,7 @@ Another metric is **VQA gate**. It asks *what* the subject is to check whether w
 .venv-vlm/bin/python -m src.illusion.vqa_realness \
     --video outputs/cxk_dog_holistic_ip_18s.mp4 \
     --subject "dog" --n-frames 16 \
-    --out outputs/eval/demo/vqa.json --gpu 6
+    --out outputs/eval/demo/vqa.json --gpu <gpu>
 ```
 
 Metrics of the demo is shown below:
@@ -201,4 +200,5 @@ You can tune these in `configs/illusion.yaml` to generate different styles of vi
 | `--gpu` | CUDA index (auto-picks the freest with ≥12 GB if unset) | auto |
 
 ---
+
 
